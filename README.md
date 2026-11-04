@@ -1,23 +1,21 @@
 # 🌊 Marine Plastic Tracker
 
-> An open, validated AI layer that turns free Sentinel-2 satellite data into marine-plastic  
-> detections and 72-hour drift forecasts for the Indian Ocean — built for ocean agencies  
-> (INCOIS / NCCR / Coast Guard). Runs at ₹0 on free tiers; architected for production migration.
+> An open, validated AI system that turns free Sentinel-2 satellite data into marine-plastic  
+> detections and 72-hour drift forecasts — built for ocean agencies (INCOIS / NCCR / Coast Guard).  
+> Runs at ₹0 on free tiers; architected for production migration.
 
 ---
 
-## Phase Status
+## Team
 
-| Phase | Status | Description |
-|-------|--------|-------------|
-| **0** | ✅ **Complete** | Monorepo scaffold, docker-compose, design system, component library |
-| 1 | 🔲 Next | PostgreSQL+PostGIS schema, migrations, seed data |
-| 2 | 🔲 | Backend auth, RBAC, JWT, audit log |
-| 3 | 🔲 | Core REST APIs, BullMQ queue |
-| 4 | 🔲 | Python engine — FDI, CNN, drift cone, DBSCAN |
-| 5 | 🔲 | Frontend routing, auth pages, layout |
-| 6 | 🔲 | Map + dashboards |
-| 7–10 | 🔲 | Alerts, PDF, analytics, Live Ops, 3D globe, public API |
+| Name | Role |
+|------|------|
+| Darshan Gadekar | Backend · Infrastructure |
+| Krushna Taiwade | Frontend · UI/UX |
+| Nalaksh Randhawa | Database · DevOps |
+| Nimisha Nair | ML Pipeline · Detection · Drift Forecasting |
+
+Guide: **Dr. Roshan Kotkondawar**, SVPCET Nagpur
 
 ---
 
@@ -27,21 +25,22 @@
 marine-plastic-tracker/
 ├── frontend/          # React 18 + Vite + TypeScript + TailwindCSS + Leaflet
 ├── backend/           # Node.js + Express + TypeScript (auth, RBAC, REST, BullMQ)
-├── python_engine/     # Python + FastAPI, domain-structured (satellite/ml/hotspot/trajectory/api)
-├── infra/
-│   └── postgres/      # PostGIS init SQL
+├── python_engine/     # Python + FastAPI, domain-structured:
+│   ├── satellite/     #   Sentinel-2 download, FDI screening, threshold applier
+│   ├── ml/            #   11-feature MLP ensemble classifier
+│   ├── hotspot/       #   DBSCAN clustering + severity scoring
+│   ├── trajectory/    #   RK4 Lagrangian drift + backtrack + uncertainty cone
+│   └── api/           #   FastAPI endpoints
+├── infra/postgres/    # PostGIS init SQL
 ├── data/              # Seed imagery + demo scenes (gitignored for large files)
 ├── models/            # ML model weights (gitignored — download separately)
 ├── docker-compose.yml # Local dev: Postgres+PostGIS + Redis + all services
 └── .env.example       # Environment variable template
 ```
 
-**One database rule:** PostgreSQL + PostGIS only. No MySQL, no MongoDB.
-
-**Decoupled compute:** Node → Python via BullMQ (Redis-backed). No blocking HTTP calls.
-
-**External scheduler:** Pipeline triggered via a documented endpoint (GitHub Actions cron /  
-cron-job.org). No in-process scheduler.
+**One database rule:** PostgreSQL + PostGIS only.  
+**Decoupled compute:** Node → Python via BullMQ (Redis-backed). No blocking HTTP calls.  
+**External scheduler:** Pipeline triggered via a documented endpoint (GitHub Actions cron).
 
 ---
 
@@ -49,11 +48,12 @@ cron-job.org). No in-process scheduler.
 
 ```bash
 # 1. Clone and enter
-git clone <repo-url>
-cd marine-plastic-tracker
+git clone https://github.com/DarshanXY/Marine-Tracker.git
+cd Marine-Tracker
 
-# 2. Copy env template (demo mode works without real API keys)
+# 2. Copy env template
 cp .env.example .env
+# Edit .env — add your Sentinel Hub credentials (never commit the real .env)
 
 # 3. Spin up everything
 docker-compose up --build
@@ -82,7 +82,7 @@ docker-compose up --build
 cd backend
 npm install
 cp ../.env.example ../.env        # edit DATABASE_URL and REDIS_URL
-npx prisma migrate dev            # runs migrations + seeds
+npx prisma migrate dev
 npm run dev                       # http://localhost:3001
 ```
 
@@ -104,47 +104,75 @@ npm run dev                       # http://localhost:5173
 
 ---
 
-## Design System
+## ML Pipeline — Detection
 
-Fonts: **Orbitron** (display) · **Inter** (body) · **JetBrains Mono** (data)
+The classifier is a **3-seed ensemble of MLPs** (architecture: 11→256→128→64→32→4), trained on **1,081,615 pixels** from MARIDA + MADOS, with focal loss and effective-number class weighting to handle the extreme water/plastic imbalance (~1,134:1).
 
-| Token | Hex | Use |
-|-------|-----|-----|
-| `ocean-600` | `#0891B2` | Primary actions |
-| `ocean-500` | `#06B6D4` | Highlights |
-| `green-500` | `#10B981` | Success / Field |
-| `danger` | `#EF4444` | Alerts / Admin |
-| `warn` | `#F59E0B` | Warnings |
-| `purple` | `#8B5CF6` | Researcher |
+**11 input features per pixel:**
 
-Glass cards: `rgba(255,255,255,0.90)` · `backdrop-blur(20px)` · 1px teal border · 3px gradient top bar.
+| Feature | Bands | Separates |
+|---------|-------|-----------|
+| B04, B06, B08, B8A, B11 | raw bands | downloaded input |
+| FDI | B08, B06, B11 | floating matter |
+| NDVI | B08, B04 | living algae |
+| PI | B08, B04 | plastic NIR/red ratio |
+| MNDWI | B08, B11 | water vs matter |
+| NDVI-RE | B8A, B06 | Sargassum |
+| BRIGHT | mean of 5 bands | foam, glint |
+
+**Pipeline steps:**
+1. Sentinel-2 download via Sentinel Hub (or synthetic fallback)
+2. FDI screening — keeps pixels where FDI > 0.02, max 500 candidates per scan
+3. Synthetic pixel filter — drops synthetic fill-in pixels when real tile data is available (reduces false positives)
+4. 11-feature computation with mirrored contract function
+5. MLP ensemble classification → confidence threshold 0.648 → HIGH / LOW / Water
+6. DBSCAN clustering (eps=0.09°, min_samples=3) → hotspot severity scoring
+
+**Model metrics (MARIDA held-out test set):**
+
+| Metric | Value |
+|--------|-------|
+| Train accuracy | 98.99% |
+| Macro-F1 | **0.818** |
+| Plastic precision | 0.776 |
+| Plastic F1 | 0.799 |
+| False plastic rate (new seas) | 0.7% |
+
+Full per-class confusion matrix in `python_engine/models/metrics.json`.
 
 ---
 
-## RBAC (7 roles — MVP ships 3)
+## ML Pipeline — Drift Forecasting
 
-| Role | Level | Color | Access |
-|------|-------|-------|--------|
-| Admin | L7 | `#EF4444` | Full system |
-| Ministry | L6 | `#3B82F6` | All regions, reports |
-| CoastGuard | L5 | `#0891B2` | Assigned regions, ops |
-| Field | L4 | `#10B981` | Assigned regions, upload |
-| Researcher | L3 | `#8B5CF6` | All regions (read), model metrics |
-| NGO | L2 | `#F97316` | Assigned regions (limited) |
-| Public | L1 | `#64748B` | Aggregated stats only |
+72-hour Lagrangian drift forecast using **RK4 integration** over an ensemble of windage coefficients (1.5%–3%) to produce an **uncertainty cone** (not a single line).
 
-MVP ships CoastGuard + Researcher + Public. Others behind a feature flag.
+```
+dx/dt = u(x,t) + α·W(x,t)
+```
+
+where `u` = ocean current, `W` = wind field, `α` = windage coefficient.
+
+**Features:**
+- **Forward forecast** — where debris will travel over 72 hours
+- **Backtrack** — per-detection source attribution (where did this plastic come from)
+- **`forecast_multi()`** — runs independent backtrack for each detection point in a scan
+- **Coast clamping** — path halts at coast meridian (a beached parcel does not drift inland)
+- **Landfall probability** + coast ETA computed on raw members before clamping
+- **Uncertainty cone** — ensemble spread visualised as a polygon on the map
+
+Data source: Open-Meteo marine + wind API (falls back to synthetic sinusoidal when unavailable).
 
 ---
 
-## Scientific Approach
+## Hotspot Severity
 
-- **FDI:** `B08 − [B06 + (B11−B06) × ((λ8−λ6)/(λ11−λ6)) × 10]` — candidate if FDI > 0.02 AND part of a spatial cluster.
-- **Classifier:** the shipped per-pixel MLP (7-feature `[B04,B06,B08,B8A,B11,FDI,NDVI]`, 4 classes: Plastic / Algae / Sea-Foam / Water) is **trained on the real MARIDA benchmark** (Kikaki et al. 2022) — held-out MARIDA test accuracy 0.976, macro-F1 0.679, Marine-Debris F1 0.717 (precision 0.584 / recall 0.926); full confusion matrix + per-class P/R/F1 in `models/metrics.json`. The spec's ResNet-50 patch head (64×64×6, MARIDA + MADOS) is the next upgrade and drops into the ready `[N,6,64,64]` ONNX contract with no code change.
-- **Drift:** Lagrangian ensemble `new_pos = old_pos + (current + k·wind)·Δt` over 72h, windage k=1.5–3% → **uncertainty cone** (not a single line).
-- **Hotspots:** DBSCAN eps=0.09°, min_samples=3 → HIGH(≥10) / MEDIUM(≥5) / LOW(≥3).
+| Tier | Condition |
+|------|-----------|
+| HIGH | ≥ 10 plastic pixels in cluster |
+| MEDIUM | ≥ 5 pixels |
+| LOW | ≥ 3 pixels |
 
-**Honest limitations:** biofouling term is a heuristic only (clearly labeled). No "replaces patrols" claims. Metrics reported with cross-region hold-out.
+Hotspots verified with frozen Clay foundation model patch classifier (dual-model confirmation).
 
 ---
 
@@ -154,34 +182,54 @@ MVP ships CoastGuard + Researcher + Public. Others behind a feature flag.
 |-------|------|
 | Frontend | React 18 · Vite 5 · TypeScript 5 · TailwindCSS 3 · Leaflet · Recharts · Framer Motion |
 | Backend | Node.js 20 · Express · TypeScript · Prisma ORM · BullMQ · JWT + TOTP |
-| Compute | Python 3.11 · FastAPI · rasterio · TensorFlow/Keras · scikit-learn · numpy |
+| Compute | Python 3.11 · FastAPI · rasterio · scikit-learn · numpy · ONNX Runtime |
 | Database | PostgreSQL 15 + PostGIS 3.3 |
 | Queue | Redis 7 + BullMQ |
-| Storage | Local disk (pilot) → S3-compatible interface |
-| CI | GitHub Actions (lint + type-check + test) |
+| Imagery | Copernicus / Sentinel Hub (free tier) |
+| CI | GitHub Actions |
+
+---
+
+## RBAC (7 roles — MVP ships 3)
+
+| Role | Access |
+|------|--------|
+| Admin | Full system |
+| Ministry | All regions, reports |
+| CoastGuard | Assigned regions, ops |
+| Field | Assigned regions, upload |
+| Researcher | All regions (read), model metrics |
+| NGO | Assigned regions (limited) |
+| Public | Aggregated stats only |
+
+MVP ships CoastGuard + Researcher + Public. Others behind a feature flag.
 
 ---
 
 ## Free-Tier Deployment (₹0)
 
-| Service | Provider | Notes |
-|---------|----------|-------|
-| Database | Neon.tech free tier (PostgreSQL) | Enable PostGIS extension |
-| Redis | Upstash free tier | BullMQ compatible |
-| Backend | Render / Railway free tier | Node.js |
-| Python engine | Render / Railway free tier | FastAPI |
-| Frontend | Vercel free tier | Vite build |
-| Scheduler | GitHub Actions cron or cron-job.org | Free |
-| Imagery | Copernicus Open Access Hub | Free registration |
-
-See `docs/deployment.md` for full guide (added in Phase 10).
+| Service | Provider |
+|---------|----------|
+| Database | Neon.tech (PostgreSQL + PostGIS) |
+| Redis | Upstash free tier |
+| Backend | Render / Railway |
+| Python engine | Render / Railway |
+| Frontend | Vercel |
+| Scheduler | GitHub Actions cron |
+| Imagery | Copernicus Open Access Hub |
 
 ---
 
+## Security
 
+- Never commit `.env` — it is in `.gitignore`
+- Sentinel Hub client secret must stay out of git history
+- See `.env.example` for all required environment variables
+
+---
 
 ## License
 
 MIT — see [LICENSE](LICENSE).
 
-*Built for academic Final Year Project demonstration. Not for operational use without agency validation.*
+*Built as a B.Tech Final Year Project at SVPCET Nagpur. Not for operational use without agency validation.*
