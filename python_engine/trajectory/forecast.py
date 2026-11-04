@@ -48,7 +48,6 @@ def _forcing(lat: float, lon: float, horizon: int) -> tuple[object | None, str]:
     except Exception:  # noqa: BLE001
         return None, "synthetic"
 
-
 def forecast(lat: float, lon: float, horizon_hours: int = 72,
              coast_lon: float | None = None, include_backtrack: bool = True) -> dict:
     """Forward + backward trajectory, cone, landfall probability, coast ETA."""
@@ -56,13 +55,8 @@ def forecast(lat: float, lon: float, horizon_hours: int = 72,
     members = integrate_members(lat, lon, horizon_hours, DEFAULT_WINDAGE, forcing, direction=1)
     points, cone = mean_and_cone(members)
 
-    # ETA and landfall probability are computed on the RAW mean/members BEFORE
-    # the clamp, so both keep exactly today's values (see path_clamp docstring).
     eta = coast_eta_hours(points, coast_lon)
     landfall = landfall_stats(members, coast_lon)
-
-    # Halt the drawn path at the coast (no-op when coast_lon is None). A beached
-    # parcel does not drift inland; without this the path ran the full horizon.
     points, cone, end_hours, end_reason = clamp_path_to_coast(points, cone, coast_lon)
 
     out: dict = {
@@ -70,17 +64,33 @@ def forecast(lat: float, lon: float, horizon_hours: int = 72,
         "etaHours": eta,
         "landfall": landfall,
         "windageCoeffs": list(DEFAULT_WINDAGE),
-        "horizonHours": horizon_hours,   # the REQUESTED horizon
-        "pathEndHours": end_hours,       # where the drawn path actually ends
-        "pathEndReason": end_reason,     # "landfall" | "horizon"
-        "coastLon": coast_lon,           # the meridian used as the coastline
-        "coastModel": "meridian",        # single-longitude approximation (auditable)
+        "horizonHours": horizon_hours,
+        "pathEndHours": end_hours,
+        "pathEndReason": end_reason,
+        "coastLon": coast_lon,
+        "coastModel": "meridian",
         "dataSource": source,
     }
     if include_backtrack:
-        # back_track runs time in reverse (source attribution) — reaching the
-        # coast means the parcel WAS there, a source not a sink — so it is
-        # deliberately NOT clamped and takes no coast_lon.
         b_points, b_cone = back_track(lat, lon, horizon_hours, DEFAULT_WINDAGE, forcing)
         out["backtrack"] = {"points": b_points, "cone": _camel_cone(b_cone)}
     return out
+
+
+def forecast_multi(detections: list[dict], horizon_hours: int = 72,
+                   coast_lon: float | None = None) -> list[dict]:
+    """Run back-track for EACH plastic detection point separately.
+    Returns list of {lat, lon, backtrack} — one per detection."""
+    results = []
+    for det in detections:
+        lat, lon = det.get("lat"), det.get("lon")
+        if lat is None or lon is None:
+            continue
+        forcing, _ = _forcing(lat, lon, horizon_hours)
+        b_points, b_cone = back_track(lat, lon, horizon_hours, DEFAULT_WINDAGE, forcing)
+        results.append({
+            "lat": lat,
+            "lon": lon,
+            "backtrack": {"points": b_points, "cone": _camel_cone(b_cone)},
+        })
+    return results

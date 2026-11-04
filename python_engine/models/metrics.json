@@ -3,18 +3,7 @@
     "model": "marinenet.onnx",
     "arch": "per-pixel 3-seed ENSEMBLE of 256-128-64-32 MLPs (focal loss + class-balanced weights + folded per-class bias calibration), avg logits, GPU-trained",
     "input": "per-pixel features (raw; input standardisation baked into the ONNX)",
-    "features": [
-      "B04",
-      "B06",
-      "B08",
-      "B8A",
-      "B11",
-      "FDI",
-      "NDVI",
-      "PI",
-      "MNDWI",
-      "NDVI_RE",
-      "BRIGHT"
+    "features": ["B04","B06","B08","B8A","B11","FDI","NDVI","PI","MNDWI","NDVI_RE","BRIGHT"
     ],
     "trainSamples": 1081615,
     "trainAccuracy": 0.9899,

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CircleMarker, ImageOverlay, Popup, Polyline, Polygon, Rectangle, useMap, useMapEvents,
+  CircleMarker, Popup, Polyline, Polygon, Rectangle, useMap, useMapEvents,
 } from 'react-leaflet';
 import L from 'leaflet';
 import type { LatLng, LatLngBoundsExpression, LatLngExpression } from 'leaflet';
@@ -9,7 +9,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Square, Radio, Loader2, Satellite, X, Info, MapPin, Cpu,
   Activity, Boxes, Wind, BellRing, Check, ScanLine, AlertTriangle, ShieldCheck,
-  RefreshCw, FileDown, Layers, CloudOff, Flame, Droplets,
+  RefreshCw, FileDown, CloudOff, Droplets,
   Navigation2, TrendingUp, Download, SlidersHorizontal, Target, BookMarked,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -292,8 +292,6 @@ export default function MapExplorer() {
   const [drawing, setDrawing] = useState(false);
   const [live, setLive] = useState(() => mapStore.live);
   const [classFilter, setClassFilter] = useState<Set<string>>(new Set(ALL_CLASSES));
-  const [showScene, setShowScene] = useState(false);
-  const [showHeat, setShowHeat] = useState(false);
   const [runOpts, setRunOpts] = useState(() => mapStore.runOpts);
   const [exporting, setExporting] = useState(false);
   const [selectedHotspot, setSelectedHotspot] = useState<PipelineHotspot | null>(null);
@@ -411,24 +409,8 @@ export default function MapExplorer() {
   // Heat points respect the class filter, so toggling classes also refocuses the
   // heatmap. Weight: plastic counts most, scaled by CNN confidence (floor 0.15
   // so even low-confidence hits register faintly).
-  const heatPoints = useMemo<L.HeatLatLngTuple[]>(() => {
-    if (!scanUsable) return [];
-    const dets = result?.detections ?? [];
-    return dets
-      .filter((d) => classFilter.has(d.classification))
-      .map((d) => {
-        const base = d.classification === 'Plastic' ? 1 : 0.5;
-        return [d.lat, d.lon, Math.max(0.15, base * (0.4 + 0.6 * d.confidence))] as L.HeatLatLngTuple;
-      });
-  }, [result, classFilter, scanUsable]);
 
   // Scene preview overlay — only with REAL footprint bounds from STAC.
-  const scene = result?.scene;
-  const sceneBounds: LatLngBoundsExpression | null =
-    scene?.thumbnail && scene.bbox && scene.bbox.length === 4
-      ? [[scene.bbox[1], scene.bbox[0]], [scene.bbox[3], scene.bbox[2]]]
-      : null;
-
   return (
     <div className="space-y-6">
       <PageHeader
@@ -485,7 +467,7 @@ export default function MapExplorer() {
             {bbox && (
               <button
                 type="button"
-                onClick={() => { setBbox(null); setLive(false); setShowScene(false); setSelectedHotspot(null); }}
+                onClick={() => { setBbox(null); setLive(false); setSelectedHotspot(null); }}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-white/80 px-3 py-2 text-sm text-slate-500 hover:text-red-500"
               >
                 <X size={15} /> Clear
@@ -536,11 +518,6 @@ export default function MapExplorer() {
             <FitBounds bbox={bbox} />
             <AoiSelector active={drawing} onComplete={onComplete} />
 
-            {/* Real Sentinel-2 scene preview at its TRUE STAC footprint */}
-            {showScene && sceneBounds && scene?.thumbnail && (
-              <ImageOverlay url={scene.thumbnail} bounds={sceneBounds} opacity={0.75} />
-            )}
-
             {/* Committed AOI outline */}
             {bbox && (
               <Rectangle
@@ -548,9 +525,6 @@ export default function MapExplorer() {
                 pathOptions={{ color: '#14B8A6', weight: 2, fillOpacity: 0.04 }}
               />
             )}
-
-            {/* Debris-intensity heatmap (canvas) — reveals concentration */}
-            <HeatLayer points={heatPoints} show={showHeat} />
 
             {/* Dynamic detections — size & opacity scale with CNN confidence */}
             {visibleDetections.map((d, i) => (
@@ -693,29 +667,6 @@ export default function MapExplorer() {
                   </button>
                 ))}
               </div>
-              <button
-                type="button"
-                onClick={() => setShowHeat((h) => !h)}
-                className={cn(
-                  'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold shadow-glass backdrop-blur',
-                  showHeat ? 'bg-red-500 text-white' : 'border border-border bg-white/85 text-slate-600',
-                )}
-                title="Toggle the debris-intensity heatmap"
-              >
-                <Flame size={12} /> {showHeat ? 'Hide' : 'Show'} heatmap
-              </button>
-              {sceneBounds && (
-                <button
-                  type="button"
-                  onClick={() => setShowScene((s) => !s)}
-                  className={cn(
-                    'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold shadow-glass backdrop-blur',
-                    showScene ? 'bg-ocean-600 text-white' : 'border border-border bg-white/85 text-slate-600',
-                  )}
-                >
-                  <Layers size={12} /> {showScene ? 'Hide' : 'Show'} real scene preview
-                </button>
-              )}
             </div>
           )}
 
@@ -728,7 +679,7 @@ export default function MapExplorer() {
               <LegendItem color="#EF4444" label="High-severity hotspot" ring />
               <LegendItem color="#F59E0B" label="Medium hotspot" ring />
               <LegendItem color="#14B8A6" label="72-h drift + uncertainty cone" ring />
-              {showHeat && (
+              {(
                 <div className="flex items-center gap-2 pt-0.5">
                   <span
                     className="h-3 w-8 rounded-full"

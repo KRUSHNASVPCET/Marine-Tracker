@@ -146,8 +146,7 @@ router.delete(
     res.status(204).end();
   }),
 );
-
-// POST /api/areas/:id/forecast — the headline feature: 72h plastic drift.
+// POST /api/areas/:id/forecast — compute + store 72-h drift forecast
 router.post(
   '/:id/forecast',
   ...canManage,
@@ -184,7 +183,7 @@ router.post(
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ lat, lon, horizonHours }),
         },
-        35_000,
+        60_000,
       );
       forecast = (raw ?? {}) as EngineForecast;
     } catch (err) {
@@ -225,6 +224,47 @@ router.post(
     if (!saved) throw ApiError.notFound('Saved area not found');
 
     res.status(201).json({ data: saved });
+  }),
+);
+
+// POST /api/areas/:id/multi-backtrack — back-track from every plastic detection
+router.post(
+  '/:id/multi-backtrack',
+  ...canManage,
+  asyncHandler(async (req, res) => {
+    const area = await areas.getArea(req.params.id);
+    if (!area) throw ApiError.notFound('Saved area not found');
+
+    const result = (area.result ?? {}) as {
+      detections?: { lat: number; lon: number; classification: string; confidence: number }[];
+    };
+    const plasticDetections = (result.detections ?? [])
+      .filter((d) => d.classification === 'Plastic')
+      .map((d) => ({ lat: d.lat, lon: d.lon }));
+
+    if (plasticDetections.length === 0) {
+      throw new ApiError(422, 'No plastic detections to back-track from.');
+    }
+
+    const horizonHours = clampInt(req.body?.horizonHours, 72, 6, 240);
+
+    let backtracks: unknown[];
+    try {
+      const raw = await callEngine(
+        '/forecast/multi-backtrack',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ detections: plasticDetections, horizonHours }),
+        },
+        60_000,
+      );
+      backtracks = Array.isArray(raw) ? raw : [];
+    } catch (err) {
+      throw new ApiError(503, `Drift engine unavailable: ${(err as Error).message}`);
+    }
+
+    res.json({ data: backtracks });
   }),
 );
 

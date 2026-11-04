@@ -2,7 +2,8 @@
 
 Vectorised FDI over the whole array; a pixel is a candidate iff FDI > threshold
 AND (if an SCL layer is given) its class is in the keep-mask. Returns
-(pixels, arr6) where arr6 = (H,W,6) [B04,B06,B08,B8A,B11,FDI] used for patch
+(pixels, arr6) where arr6 = (H,W,6) [
+B04,B06,B08,B8A,B11,FDI] used for patch
 extraction. Pure numpy + network-free → unit-testable with a synthetic array.
 """
 from __future__ import annotations

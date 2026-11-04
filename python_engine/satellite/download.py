@@ -135,9 +135,10 @@ def _baseline(b06: float, b11: float) -> float:
 def _debris_pixel(rng: random.Random, lat: float, lon: float) -> dict:
     b06 = 0.10 + rng.uniform(-0.02, 0.02)
     b11 = 0.06 + rng.uniform(-0.01, 0.01)
-    b08 = _baseline(b06, b11) + rng.uniform(0.032, 0.070)  # strong positive FDI
+    b08 = _baseline(b06, b11) + rng.uniform(0.032, 0.070)
     b04 = 0.05 + rng.uniform(-0.01, 0.02)
     return {"lat": round(lat, 5), "lon": round(lon, 5),
+            "source": "synthetic",                          # ← add this
             "bands": {"B04": b04, "B06": b06, "B08": b08, "B8A": b08 * 0.95, "B11": b11}}
 
 
@@ -161,6 +162,7 @@ def _noise_pixel(rng: random.Random, lat: float, lon: float) -> dict:
         b08 = base + rng.uniform(-0.012, 0.010)
         b04 = 0.03 + rng.uniform(-0.01, 0.01)
     return {"lat": round(lat, 5), "lon": round(lon, 5),
+            "source": "synthetic",
             "bands": {"B04": b04, "B06": b06, "B08": b08, "B8A": b08 * 0.95, "B11": b11}}
 
 

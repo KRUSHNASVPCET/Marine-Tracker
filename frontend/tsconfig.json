@@ -15,9 +15,8 @@
     "jsx": "react-jsx",
 
     /* Path aliases — mirrors vite.config.js resolve.alias */
-    "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"]
+      "@/*": ["./src/*"]
     },
 
     /* Strict type-checking */

@@ -597,7 +597,7 @@ export const api = {
    *  happens server-side, so what gets persisted is the engine's own output —
    *  a longer timeout than the plain forecast because it also writes. */
   forecastArea: (id: string, body: { lat?: number; lon?: number; horizonHours?: number } = {}): Promise<AreaForecast> =>
-    post(`/api/areas/${id}/forecast`, body),
+    post(`/api/areas/${id}/forecast`, body, 90_000),
 
   // ── Server-side report exports (proper PDF / full-dataset CSV) ───────────────
   exportHotspotsPdf: (region?: string): Promise<void> =>

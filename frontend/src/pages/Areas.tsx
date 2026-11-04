@@ -1,19 +1,4 @@
-/**
- * Areas — saved AOIs and plastic drift forecasting.
- *
- * Map Explorer is transient by design: you draw a box, the pipeline runs, and
- * the result dies with the session. This page is where a selection becomes a
- * durable record — the AOI bounds, the run options, and the full scan payload
- * are stored server-side, so an area can be revisited, re-scanned, and compared
- * against itself over time.
- *
- * The headline capability here is the 72-hour plastic trajectory forecast. It is
- * computed by the engine SERVER-SIDE (POST /api/areas/:id/forecast) and kept as
- * history rather than overwritten, so successive forecasts over the same water
- * stay comparable — which is what makes the drift model auditable instead of a
- * one-shot number.
- */
-import { Component, useEffect, useMemo, useState, type ErrorInfo, type ReactNode } from 'react';
+import React, { Component, useEffect, useMemo, useState, type ErrorInfo, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { CircleMarker, Polygon, Polyline, Popup, Rectangle, useMap } from 'react-leaflet';
 import type { LatLngExpression } from 'leaflet';
@@ -372,18 +357,66 @@ function printAreaBrief(area: SavedArea) {
   const f = (area.forecasts ?? [])[0] ?? null;
   const s = area.stats;
   const hotspots = (area.result?.hotspots ?? []).slice(0, 6);
+  const detections = (area.result?.detections ?? []).filter(d => d.classification === 'Plastic');
+  const scanDate = area.lastScanAt ? new Date(area.lastScanAt).toLocaleString('en-IN', { timeZone: 'Asia/Calcutta', dateStyle: 'full', timeStyle: 'short' }) : '—';
+
+  // Build inline SVG drift map
+  const b = area.bbox;
+  const latRange = b.north - b.south;
+  const lonRange = b.east - b.west;
+  const toX = (lon: number) => Math.round(((lon - b.west) / lonRange) * 680 + 20);
+  const toY = (lat: number) => Math.round(((b.north - lat) / latRange) * 280 + 20);
+
+  const fwdPts = f?.pathData?.points ?? [];
+  const backPts = f?.pathData?.backtrack?.points ?? [];
+  const fwdPath = fwdPts.length > 1 ? fwdPts.map((p, i) => `${i === 0 ? 'M' : 'L'}${toX(p.lon)},${toY(p.lat)}`).join(' ') : '';
+  const backPath = backPts.length > 1 ? backPts.map((p, i) => `${i === 0 ? 'M' : 'L'}${toX(p.lon)},${toY(p.lat)}`).join(' ') : '';
+  const fwdEnd = fwdPts.length > 1 ? fwdPts[fwdPts.length - 1] : null;
+
+  const detDots = detections.map(d =>
+    `<circle cx="${toX(d.lon)}" cy="${toY(d.lat)}" r="5" fill="#0d9488" stroke="#fff" stroke-width="1.5" opacity="0.9"/>`
+  ).join('');
+
+  const svgMap = `<svg viewBox="0 0 720 320" style="width:100%;border-radius:12px;border:1px solid #e2e8f0;background:#0a1628">
+    <rect width="720" height="320" fill="#0a1628"/>
+    <rect x="20" y="20" width="680" height="280" fill="none" stroke="#14b8a6" stroke-width="1.5" stroke-dasharray="6 4" opacity="0.5"/>
+    ${backPath ? `<path d="${backPath}" fill="none" stroke="#f59e0b" stroke-width="2" stroke-dasharray="6 4" opacity="0.85"/>` : ''}
+    ${fwdPath ? `<path d="${fwdPath}" fill="none" stroke="#14b8a6" stroke-width="2.5" stroke-dasharray="4 6" opacity="0.9"/>` : ''}
+    ${fwdEnd ? `<circle cx="${toX(fwdEnd.lon)}" cy="${toY(fwdEnd.lat)}" r="7" fill="#10b981" stroke="#fff" stroke-width="2"/>` : ''}
+    ${detDots}
+    <text x="28" y="310" fill="#64748b" font-size="10" font-family="monospace">${formatCoords(b.south, b.west)}</text>
+    <text x="580" y="310" fill="#64748b" font-size="10" font-family="monospace">${formatCoords(b.north, b.east)}</text>
+    ${fwdPath ? `<text x="30" y="40" fill="#14b8a6" font-size="10" font-family="monospace">● teal = 72h forecast drift</text>` : ''}
+    ${backPath ? `<text x="30" y="55" fill="#f59e0b" font-size="10" font-family="monospace">● amber = back-track to source</text>` : ''}
+    <text x="30" y="${fwdPath ? '70' : '40'}" fill="#0d9488" font-size="10" font-family="monospace">● teal dots = plastic detections</text>
+  </svg>`;
+
   const verdict = f
     ? `<div class="verdict"><span class="big">${Math.round(f.landfallProbability * 100)}%</span><span class="vlabel">landfall risk · ${f.etaHours != null ? 'ETA ' + Math.round(f.etaHours) + 'h' : 'open ocean'} · ${f.pathData?.pathEndReason === 'landfall' ? 'beaches at coast' : 'stays offshore'}</span></div>`
     : '<div class="verdict"><span class="vlabel">No 72-hour drift forecast has been run for this area.</span></div>';
+
   const hsRows = hotspots.length
     ? hotspots.map((h) => `<tr><td>${htmlEscape(h.label)}</td><td>${h.severity}</td><td>${h.detectionCount}</td><td>${formatCoords(h.centroidLat, h.centroidLon)}</td></tr>`).join('')
     : '<tr><td colspan="4" style="color:#94a3b8">No hotspots detected</td></tr>';
+
+  const detRows = detections.length
+    ? detections.map((d, i) => `<tr><td>#${i+1}</td><td>${formatCoords(d.lat, d.lon)}</td><td>${Math.round(d.confidence * 100)}%</td><td>${d.fdiScore.toFixed(3)}</td></tr>`).join('')
+    : '<tr><td colspan="4" style="color:#94a3b8">No plastic detections</td></tr>';
+
+  const driftTable = f && fwdPts.length > 0 ? `
+    <h2>Predicted drift path (72h)</h2>
+    <table><thead><tr><th>Hour</th><th>Position</th></tr></thead><tbody>
+    ${fwdPts.filter((_, i) => i % Math.max(1, Math.floor(fwdPts.length / 8)) === 0).map(p =>
+      `<tr><td>+${Math.round(p.t)}h</td><td>${formatCoords(p.lat, p.lon)}</td></tr>`
+    ).join('')}
+    </tbody></table>` : '';
+
   win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${htmlEscape(area.name)} — area brief</title>
 <style>
  body{font-family:system-ui,-apple-system,sans-serif;color:#1e293b;margin:0;padding:32px;max-width:720px}
  h1{font-size:22px;margin:0 0 2px}
- .sub{color:#64748b;font-family:monospace;font-size:12px;margin:0 0 16px}
- img{width:100%;height:220px;object-fit:cover;border-radius:12px;border:1px solid #e2e8f0}
+ .sub{color:#64748b;font-family:monospace;font-size:12px;margin:0 0 4px}
+ .scandate{color:#0d9488;font-family:monospace;font-size:13px;font-weight:700;margin:0 0 16px}
  .verdict{display:flex;align-items:baseline;gap:12px;margin:16px 0;padding:14px 16px;border:1px solid #ccfbf1;border-radius:12px;background:#f0fdfa}
  .big{font-size:40px;font-weight:800;color:#0d9488;font-family:monospace;line-height:1}
  .vlabel{color:#475569;font-size:13px}
@@ -400,7 +433,8 @@ function printAreaBrief(area: SavedArea) {
 </style></head><body>
  <h1>${htmlEscape(area.name)}</h1>
  <p class="sub">${area.regionCode ? area.regionCode + ' · ' : ''}${formatCoords(area.bbox.north, area.bbox.west)} → ${formatCoords(area.bbox.south, area.bbox.east)} · ${formatArea(s.areaSqKm)}</p>
- <img src="${satelliteThumbUrl(area.bbox, 720, 300)}" alt="satellite view" />
+ <p class="scandate">📅 Scanned: ${scanDate}</p>
+ ${svgMap}
  ${verdict}
  <div class="stats">
   <div class="stat"><b>${s.plastic}</b><span>plastic detections</span></div>
@@ -408,8 +442,11 @@ function printAreaBrief(area: SavedArea) {
   <div class="stat"><b>${Math.round(s.avgConfidence * 100)}%</b><span>avg confidence</span></div>
   <div class="stat"><b>${s.provider === 'sentinelhub' ? 'real' : 'synthetic'}</b><span>imagery</span></div>
  </div>
+ <h2>Plastic detection coordinates</h2>
+ <table><thead><tr><th>#</th><th>Position</th><th>Confidence</th><th>FDI Score</th></tr></thead><tbody>${detRows}</tbody></table>
  <h2>Hotspots</h2>
  <table><thead><tr><th>Label</th><th>Severity</th><th>Detections</th><th>Centroid</th></tr></thead><tbody>${hsRows}</tbody></table>
+ ${driftTable}
  ${f ? `<div class="caveat">The drift forecast is a <b>modelled estimate</b> — not validated against real drifter tracks. Released from ${formatCoords(f.originLat, f.originLon)}. Use as guidance, not a guarantee.</div>` : ''}
  <p class="foot">Marine Plastic Tracker · area brief · scanned ${area.lastScanAt ? area.lastScanAt.slice(0, 10) : '—'}</p>
 </body></html>`);
@@ -874,20 +911,25 @@ function AreaDetail({ area, canManage, busy, onClose, onRescan, onForecast, onDe
 
 /** One stored forecast drawn on the map: uncertainty cone, forward drift, and
  *  the back-track toward the likely source. */
-function ForecastPath({ forecast, primary }: { forecast: AreaForecast; primary: boolean }) {
+
+ const BACKTRACK_COLORS = ['#F59E0B', '#F97316', '#EF4444'];
+
+function ForecastPath({ forecast, primary, multiBacktracks }: { 
+  forecast: AreaForecast; 
+  primary: boolean;
+  multiBacktracks?: { lat: number; lon: number; backtrack: { points: {lat:number,lon:number}[] } }[];
+}) {
   const pts = forecast.pathData?.points ?? [];
   const cone = forecast.pathData?.cone ?? [];
   const back = forecast.pathData?.backtrack?.points ?? [];
   if (pts.length < 2) return null;
 
   const fwd = pts.map((p) => [p.lat, p.lon] as LatLngExpression);
-  // Guard against pre-camelCase rows: a legacy cone carries snake_case keys, so
-  // c.latMin is undefined and would feed NaN coordinates to Leaflet.
-  const coneValid = cone.length > 1 && typeof cone[0]?.latMin === 'number';
+  const coneValid = cone.length > 1 && typeof (cone[0] as any)?.latMin === 'number';
   const conePoly: LatLngExpression[] | null = coneValid
     ? [
-        ...cone.map((c) => [c.latMin, c.lonMin] as LatLngExpression),
-        ...[...cone].reverse().map((c) => [c.latMax, c.lonMax] as LatLngExpression),
+        ...(cone as any[]).map((c) => [c.latMin, c.lonMin] as LatLngExpression),
+        ...[...(cone as any[])].reverse().map((c) => [c.latMax, c.lonMax] as LatLngExpression),
       ]
     : null;
 
@@ -903,12 +945,43 @@ function ForecastPath({ forecast, primary }: { forecast: AreaForecast; primary: 
         positions={fwd}
         pathOptions={{ color: '#059669', weight: primary ? 3 : 1.5, opacity: primary ? 1 : 0.35, dashArray: '2 6' }}
       />
-      {primary && back.length > 1 && (
+
+      {/* Multi back-tracks: one colored line per plastic detection */}
+      {primary && multiBacktracks && multiBacktracks.map((bt, i) => {
+        const bPts = bt.backtrack?.points ?? [];
+        if (bPts.length < 2) return null;
+        const color = BACKTRACK_COLORS[i % BACKTRACK_COLORS.length];
+        return (
+          <React.Fragment key={i}>
+            <Polyline
+              positions={bPts.map((p) => [p.lat, p.lon] as LatLngExpression)}
+              pathOptions={{ color, weight: 2, dashArray: '4 6', opacity: 0.9 }}
+            />
+            <CircleMarker
+              center={[bt.lat, bt.lon]}
+              radius={5}
+              pathOptions={{ color, fillColor: color, fillOpacity: 0.8, weight: 2 }}
+            >
+              <Popup>
+                <div className="text-xs">
+                  <p className="font-semibold">Plastic #{i + 1} origin back-track</p>
+                  <p>{formatCoords(bt.lat, bt.lon)}</p>
+                  <p className="text-slate-400 mt-1">Back-track shows where this plastic came from ~72h ago</p>
+                </div>
+              </Popup>
+            </CircleMarker>
+          </React.Fragment>
+        );
+      })}
+
+      {/* Single back-track fallback when multi not loaded */}
+      {primary && !multiBacktracks && back.length > 1 && (
         <Polyline
           positions={back.map((p) => [p.lat, p.lon] as LatLngExpression)}
           pathOptions={{ color: '#F59E0B', weight: 2, dashArray: '4 6' }}
         />
       )}
+
       {primary && (
         <CircleMarker
           center={fwd[fwd.length - 1]}
@@ -923,9 +996,8 @@ function ForecastPath({ forecast, primary }: { forecast: AreaForecast; primary: 
                 <p className="font-semibold">Forecast end (+{Math.round(forecast.pathData?.pathEndHours ?? forecast.horizonHours)}h)</p>
               )}
               <p>Landfall probability {Math.round(forecast.landfallProbability * 100)}%</p>
-              {forecast.etaHours != null && <p>Coast ETA {Math.round(forecast.etaHours)}h</p>}
               <p className="mt-1 border-t border-slate-200 pt-1 text-[10px] italic text-slate-400">
-                Modelled estimate — not yet validated against real drifter tracks. Guidance, not a guarantee.
+                Modelled estimate — not yet validated against real drifter tracks.
               </p>
             </div>
           </Popup>

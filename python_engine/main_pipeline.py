@@ -211,10 +211,15 @@ def run_aoi(bbox: dict, scene_size: int = 64, min_confidence: float = 0.0,
     stages.append(StageLog(stage="FDI", status="COMPLETED", duration_ms=_ms(t),
                            detail=f"{len(candidates)} candidate pixels above FDI {settings.fdi_threshold}"))
 
-    # 3. CNN classification
+        # 3. CNN classification
     t = time.perf_counter()
     det_dicts, _, mode = batch_classifier.classify_candidates(candidates, sd.arr6, biofouling=biofouling)
     det_dicts = _apply_options(det_dicts, min_confidence, dedupe)
+    # Drop detections from synthetic pixels when real ingest succeeded for part
+    # of the AOI — synthetic fill-in pixels outside the real tile footprint
+    # produce false positives and should never appear in real-data results.
+    if real:
+        det_dicts = [d for d in det_dicts if d.get("source") != "synthetic"]
     plastic = sum(1 for d in det_dicts if d["classification"] == "Plastic")
     detections = [Detection(**d) for d in det_dicts]
     stages.append(StageLog(stage="CNN", status="COMPLETED", duration_ms=_ms(t),
@@ -287,9 +292,11 @@ def run_aoi_events(bbox: dict, scene_size: int = 64):
     candidates = _fdi_candidates(sd.pixels)
     yield stage_ev("FDI", t, f"{len(candidates)} candidate pixels above FDI {settings.fdi_threshold}")
 
-    # 3. Classify
+        # 3. Classify
     t = time.perf_counter()
     det_dicts, _, mode = batch_classifier.classify_candidates(candidates, sd.arr6)
+    if real:
+        det_dicts = [d for d in det_dicts if d.get("source") != "synthetic"]
     plastic = sum(1 for d in det_dicts if d["classification"] == "Plastic")
     detections = [Detection(**d) for d in det_dicts]
     yield stage_ev("CNN", t, f"{plastic} plastic of {len(detections)} classified via {mode}")
