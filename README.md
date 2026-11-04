@@ -15,7 +15,7 @@
 | Nalaksh Randhawa | Database · DevOps |
 | Nimisha Nair | ML Pipeline · Detection · Drift Forecasting |
 
-Guide: **Dr. Roshan Kotkondawar**, SVPCET Nagpur
+
 
 ---
 
@@ -228,8 +228,5 @@ MVP ships CoastGuard + Researcher + Public. Others behind a feature flag.
 
 ---
 
-## License
 
-MIT — see [LICENSE](LICENSE).
 
-*Built as a B.Tech Final Year Project at SVPCET Nagpur. Not for operational use without agency validation.*
