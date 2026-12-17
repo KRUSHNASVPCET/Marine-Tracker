@@ -24,6 +24,6 @@ services:
         generateValue: true
       - key: JWT_REFRESH_SECRET
         generateValue: true
-      # The frontend's URL, e.g. https://marine-tracker.vercel.app (asked on first deploy).
+      # Frontend URL(s), comma-separated, e.g. https://marine-tracker.vercel.app (asked on first deploy).
       - key: CORS_ORIGIN
         sync: false

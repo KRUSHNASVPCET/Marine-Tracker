@@ -53,7 +53,12 @@ export const env = {
   nodeEnv:    process.env.NODE_ENV ?? 'development',
   isDev:      (process.env.NODE_ENV ?? 'development') === 'development',
   port:       asNum(process.env.PORT, 3001),
-  corsOrigin: process.env.CORS_ORIGIN ?? 'http://localhost:5173',
+  // Allowed frontend origins, comma-separated. Trimmed: a stray space or newline
+  // in the value would otherwise make every response fail with ERR_INVALID_CHAR.
+  corsOrigin: (process.env.CORS_ORIGIN ?? 'http://localhost:5173')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean),
   // Reverse proxies in front of the app (1 on Render); 0 = none (local dev).
   trustProxy: asNum(process.env.TRUST_PROXY, 0),
   logLevel:   process.env.LOG_LEVEL ?? 'info',
