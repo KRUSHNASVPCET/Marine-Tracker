@@ -59,8 +59,8 @@ export async function getSatelliteStatus(): Promise<SatelliteStatus> {
 
   if (engine.source === 'stac' && engine.scene) {
     mode = 'live';
-    message = 'Live Sentinel-2 scene discovery via Element84 Earth Search (AWS Open Data). ' +
-      'Detection still runs on synthetic pixels until a trained CNN + pixel ingest are enabled.';
+    message = 'Live Sentinel-2 via Element84 Earth Search (AWS Open Data): scans classify real ' +
+      'L2A reflectance pixels, no API key required.';
   } else if (!latestScene) {
     const scenes = await listScenes();
     latestScene = scenes[0] ?? null;
