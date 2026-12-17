@@ -218,6 +218,18 @@ MVP ships CoastGuard + Researcher + Public. Others behind a feature flag.
 | Scheduler | GitHub Actions cron |
 | Imagery | Copernicus Open Access Hub |
 
+### Demo deploy (no database)
+
+1. **Backend → Render:** New → Blueprint → this repo. `render.yaml` sets up the API in
+   `DEMO_MODE` (bundled dataset, generated JWT secrets). Enter the frontend URL as `CORS_ORIGIN`.
+2. **Frontend → Vercel:** import this repo with Root Directory `frontend` and set
+   `VITE_API_URL` to the Render URL (e.g. `https://marine-tracker-api.onrender.com`).
+   `frontend/vercel.json` keeps deep links working on refresh.
+3. Demo logins: `admin` / `cg_officer` / `field_analyst`, password `Demo@1234!`.
+
+The free Render instance sleeps after 15 min idle; the first request wakes it (~1 min) and the
+UI shows its bundled data meanwhile.
+
 ---
 
 ## Security

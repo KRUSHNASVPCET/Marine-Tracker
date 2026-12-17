@@ -23,6 +23,10 @@ export { prisma };
 
 const app = express();
 
+// Behind a hosting proxy (Render etc.) trust its X-Forwarded-For so the rate
+// limiter sees each visitor's IP instead of one shared proxy IP.
+if (env.trustProxy > 0) app.set('trust proxy', env.trustProxy);
+
 // ── Security middleware ───────────────────────────────────────────────────────
 app.use(helmet());
 app.use(

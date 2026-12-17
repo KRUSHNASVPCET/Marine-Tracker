@@ -54,6 +54,8 @@ export const env = {
   isDev:      (process.env.NODE_ENV ?? 'development') === 'development',
   port:       asNum(process.env.PORT, 3001),
   corsOrigin: process.env.CORS_ORIGIN ?? 'http://localhost:5173',
+  // Reverse proxies in front of the app (1 on Render); 0 = none (local dev).
+  trustProxy: asNum(process.env.TRUST_PROXY, 0),
   logLevel:   process.env.LOG_LEVEL ?? 'info',
   pythonEngineUrl: process.env.PYTHON_ENGINE_URL ?? 'http://localhost:8000',
   // Shared secret for /api/pipeline/scheduled-run (external cron). Empty = open (dev).

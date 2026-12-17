@@ -18,6 +18,15 @@ export interface LiveEvent {
 const MAX_EVENTS = 50;
 const RECONNECT_BASE_MS = 2_000;
 
+/** /ws/live on the backend: the page's own host in dev (Vite proxies /ws), or
+ *  the VITE_API_URL host when the frontend is deployed apart from the backend. */
+function liveSocketUrl(): string {
+  const api = import.meta.env.VITE_API_URL as string | undefined;
+  const base = new URL(api || window.location.href, window.location.href);
+  const proto = base.protocol === 'https:' ? 'wss' : 'ws';
+  return `${proto}://${base.host}/ws/live`;
+}
+
 export function useLiveFeed(): { connected: boolean; events: LiveEvent[] } {
   const [connected, setConnected] = useState(false);
   const [events, setEvents] = useState<LiveEvent[]>([]);
@@ -31,8 +40,7 @@ export function useLiveFeed(): { connected: boolean; events: LiveEvent[] } {
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     const connect = () => {
-      const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
-      socket = new WebSocket(`${proto}://${window.location.host}/ws/live`);
+      socket = new WebSocket(liveSocketUrl());
 
       socket.onopen = () => {
         retryRef.current = 0;
