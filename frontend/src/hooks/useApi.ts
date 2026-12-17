@@ -89,6 +89,11 @@ export function usePipelineRun() {
  *  `initial` restores a previously-saved scan for the SAME box (from mapStore):
  *  it seeds the query so returning to the page shows results instantly and does
  *  NOT trigger a fresh CDSE re-scan (unless `live` is on, or the box changes). */
+/** Live-mode rescan interval for a drawn area. A real scan downloads satellite
+ *  tiles for tens of seconds and Sentinel-2 revisits a spot only every few days,
+ *  so a shorter interval just repeats the same download. */
+export const AOI_LIVE_INTERVAL_MS = 5 * 60_000;
+
 export const useAoiAnalysis = (
   bbox: AoiBBox | null,
   live: boolean,
@@ -100,7 +105,7 @@ export const useAoiAnalysis = (
       options?.minConfidence ?? 0, options?.dedupe ?? false, options?.biofouling ?? false],
     queryFn: () => api.analyzeAoi(bbox as AoiBBox, 64, options),
     enabled: Boolean(bbox),
-    refetchInterval: live && bbox ? 30_000 : false,
+    refetchInterval: live && bbox ? AOI_LIVE_INTERVAL_MS : false,
     refetchOnWindowFocus: false,
     // One retry only — a real scan takes tens of seconds; three silent retries
     // made failures look like "nothing happened". Errors surface in the UI.
