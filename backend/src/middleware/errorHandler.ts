@@ -36,6 +36,8 @@ export const notFoundHandler: RequestHandler = (_req, res) => {
   res.status(404).json({ error: { status: 404, message: 'Route not found' } });
 };
 
+// Express recognises an error handler only by its 4-argument signature, so _next must stay.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   const status = err instanceof ApiError ? err.status : 500;
   const message =
