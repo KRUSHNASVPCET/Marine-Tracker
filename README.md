@@ -212,13 +212,38 @@ MVP ships CoastGuard + Researcher + Public. Others behind a feature flag.
 |---------|----------|
 | Database | Neon.tech (PostgreSQL + PostGIS) |
 | Redis | Upstash free tier |
-| Backend | Render / Railway |
-| Python engine | Render / Railway |
+| Backend | Vercel (Services) / Render / Railway |
+| Python engine | Vercel (Services) / Render / Railway |
 | Frontend | Vercel |
 | Scheduler | GitHub Actions cron |
 | Imagery | Copernicus Open Access Hub |
 
-### Demo deploy (no database)
+### One Vercel project (frontend + API + engine) with Neon
+
+The root `vercel.json` runs three Vercel Services in one project, all on the same domain:
+
+| Path | Service | Root |
+|------|---------|------|
+| `/api/*`, `/health` | `api` (Express, Prisma) | `backend/` |
+| `/engine/*` | `engine` (FastAPI, ONNX classifier) | `python_engine/` via `vercel_app.py` |
+| everything else | `web` (Vite SPA) | `frontend/` |
+
+The API reaches the engine through a private service binding (`PYTHON_ENGINE_URL` is set
+automatically), and the frontend calls the API on its own origin, so no CORS setup is needed.
+
+1. Import the repo into Vercel with Root Directory left empty; the framework is detected
+   as **Services**.
+2. Add Neon from the Vercel Marketplace (Storage → Neon) and connect it to the project.
+   This sets `DATABASE_URL` and `DATABASE_URL_UNPOOLED`.
+3. Set project env vars: `DEMO_MODE=false`, `TRUST_PROXY=1`, `EMBED_DRAIN=0`,
+   `JWT_SECRET`, `JWT_REFRESH_SECRET` (long random strings). Do not set `VITE_API_URL`.
+4. Create the tables and the demo data once, from `backend/`, with the Neon URL in `DATABASE_URL`:
+   `npx prisma db push`, then `npx tsx prisma/seed.ts`. The seed inserts rows, so run it only once.
+5. Deploy. Check `/health` (`"mode":"db"`) and `/engine/health` (`"model_loaded":true`).
+
+The live WebSocket feed is not available on Vercel, so the UI falls back to polling.
+
+### Alternative: demo deploy on Render (no database)
 
 1. **Backend + engine → Render:** New → Blueprint → this repo. `render.yaml` creates
    `marine-tracker-api` (Node, `DEMO_MODE` dataset, generated JWT secrets) and
