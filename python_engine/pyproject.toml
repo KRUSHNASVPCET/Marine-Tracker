@@ -9,8 +9,7 @@ description = "FastAPI compute engine for Marine Plastic Tracker (domain-structu
 requires-python = ">=3.11"
 # Runtime deps for serving the engine (what Vercel installs). Same pins as
 # requirements-demo + -ingest + the onnxruntime line of -ml; requirements.txt
-# remains the full dev/training set. rasterio (GDAL) reads the keyless AWS Sentinel-2
-# COGs when SATELLITE_PROVIDER=aws-stac.
+# remains the full dev/training set.
 dependencies = [
   "fastapi>=0.111",
   "uvicorn[standard]>=0.30",
@@ -18,7 +17,6 @@ dependencies = [
   "numpy>=1.26",
   "tifffile>=2024.1",
   "onnxruntime>=1.17",
-  "rasterio>=1.3.10",
 ]
 
 # An application, not a library: install dependencies only, never build the
