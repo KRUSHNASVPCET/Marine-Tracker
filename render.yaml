@@ -1,4 +1,4 @@
-# Render Blueprint: the backend API in demo mode (bundled dataset, no database).
+# Render Blueprint: backend API (demo dataset, no database) + Python detection engine.
 # Render dashboard → New → Blueprint → select this repository.
 services:
   - type: web
@@ -24,6 +24,34 @@ services:
         generateValue: true
       - key: JWT_REFRESH_SECRET
         generateValue: true
-      # Frontend URL(s), comma-separated, e.g. https://marine-tracker.vercel.app (asked on first deploy).
+      # Frontend URL(s) allowed to call the API, comma-separated.
       - key: CORS_ORIGIN
-        sync: false
+        value: https://marine-tracker-psi.vercel.app,http://localhost:5173
+      # Public URL of the engine below (free instances can't receive private-network traffic).
+      - key: PYTHON_ENGINE_URL
+        value: https://marine-tracker-engine.onrender.com
+
+  # Detection + drift engine. Runs the ONNX classifier on CPU; the GPU-only Clay
+  # verifier is skipped (results are labelled MLP-only). Without Copernicus keys
+  # scenes are synthetic; drift uses live Open-Meteo wind/currents (no key).
+  - type: web
+    name: marine-tracker-engine
+    runtime: python
+    plan: free
+    region: singapore
+    rootDir: python_engine
+    buildCommand: pip install -r requirements-demo.txt -r requirements-ingest.txt -r requirements-ml.txt
+    startCommand: uvicorn api.app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+      - key: DEMO_MODE
+        value: "false"
+      # The Clay sidecar can't run here, so don't poll for it every minute.
+      - key: EMBED_DRAIN
+        value: "0"
+      # For real Sentinel-2 pixels set SATELLITE_PROVIDER=cdse and add
+      # SENTINEL_HUB_CLIENT_ID / SENTINEL_HUB_CLIENT_SECRET in the dashboard.
+      - key: SATELLITE_PROVIDER
+        value: demo

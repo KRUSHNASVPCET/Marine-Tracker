@@ -220,15 +220,19 @@ MVP ships CoastGuard + Researcher + Public. Others behind a feature flag.
 
 ### Demo deploy (no database)
 
-1. **Backend → Render:** New → Blueprint → this repo. `render.yaml` sets up the API in
-   `DEMO_MODE` (bundled dataset, generated JWT secrets). Enter the frontend URL as `CORS_ORIGIN`.
+1. **Backend + engine → Render:** New → Blueprint → this repo. `render.yaml` creates
+   `marine-tracker-api` (Node, `DEMO_MODE` dataset, generated JWT secrets) and
+   `marine-tracker-engine` (FastAPI, ONNX classifier on CPU, live Open-Meteo drift forcing).
+   Set `CORS_ORIGIN` in `render.yaml` to your frontend URL.
 2. **Frontend → Vercel:** import this repo with Root Directory `frontend` and set
-   `VITE_API_URL` to the Render URL (e.g. `https://marine-tracker-api.onrender.com`).
+   `VITE_API_URL` to the API URL (e.g. `https://marine-tracker-api.onrender.com`).
    `frontend/vercel.json` keeps deep links working on refresh.
 3. Demo logins: `admin` / `cg_officer` / `field_analyst`, password `Demo@1234!`.
 
-The free Render instance sleeps after 15 min idle; the first request wakes it (~1 min) and the
-UI shows its bundled data meanwhile.
+Free Render instances sleep after 15 min idle; the first request wakes them (~1 min) and the
+UI shows its bundled data meanwhile. The GPU-only Clay verifier is not deployed (scans report
+MLP-only), and scenes are synthetic until Copernicus keys are added to the engine
+(`SATELLITE_PROVIDER=cdse`, `SENTINEL_HUB_CLIENT_ID`, `SENTINEL_HUB_CLIENT_SECRET`).
 
 ---
 
