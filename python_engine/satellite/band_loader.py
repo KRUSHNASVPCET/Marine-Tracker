@@ -70,6 +70,10 @@ function evaluatePixel(s) {
 
 def available() -> bool:
     """True when real pixel ingest is possible (deps + provider + credentials)."""
+    if settings.satellite_provider == "aws-stac":
+        from . import earth_search  # noqa: PLC0415
+
+        return earth_search.available()
     try:
         import numpy  # noqa: F401  # noqa: PLC0415
         import tifffile  # noqa: F401  # noqa: PLC0415
@@ -205,6 +209,20 @@ def fetch_bands(bbox: dict, width: int | None = None, height: int | None = None,
     back to synthetic pixels.
     """
     import numpy as np
+
+    if settings.satellite_provider == "aws-stac":
+        # Keyless AWS Open Data path: one mosaicked read, capped at _MAX_DIM px/side.
+        from . import earth_search  # noqa: PLC0415
+
+        if width is not None and height is not None:
+            mid_lat = (bbox["north"] + bbox["south"]) / 2.0
+            w_m = abs(bbox["east"] - bbox["west"]) * _M_PER_DEG * math.cos(math.radians(mid_lat))
+            h_m = abs(bbox["north"] - bbox["south"]) * _M_PER_DEG
+            grid_m = max(w_m / width, h_m / height)
+        else:
+            width, height, grid_m = _grid_for(bbox, target_m)
+        return earth_search.fetch_bands(bbox, width, height, grid_m,
+                                        days_back=days_back, max_cloud=max_cloud)
 
     token = get_token()
     if width is not None and height is not None:
