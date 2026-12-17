@@ -145,10 +145,13 @@ function GranularityToggle({ view, onChange }: { view: View; onChange: (v: View)
    colour = severity, radius ∝ size. The "imminent & large" danger corner is
    tinted; hover a bubble for its stats, click to open the hotspot.
    ───────────────────────────────────────────────────────────────────── */
+/** Scatter plot margins (constant, so the memoised layout never goes stale). */
+const M = { top: 20, right: 90, bottom: 40, left: 46 };
+
 function SeverityEtaScatter({ hotspots }: { hotspots: Hotspot[] }) {
   const [hover, setHover] = useState<string | null>(null);
 
-  const W = 680, H = 300, M = { top: 20, right: 90, bottom: 40, left: 46 };
+  const W = 680, H = 300;
   const plotW = W - M.left - M.right, plotH = H - M.top - M.bottom;
   const ETA_MAX = 72; // hours; beyond this or null → "open ocean" lane on the right
 

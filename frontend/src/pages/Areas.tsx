@@ -925,11 +925,11 @@ function ForecastPath({ forecast, primary, multiBacktracks }: {
   if (pts.length < 2) return null;
 
   const fwd = pts.map((p) => [p.lat, p.lon] as LatLngExpression);
-  const coneValid = cone.length > 1 && typeof (cone[0] as any)?.latMin === 'number';
+  const coneValid = cone.length > 1 && typeof cone[0]?.latMin === 'number';
   const conePoly: LatLngExpression[] | null = coneValid
     ? [
-        ...(cone as any[]).map((c) => [c.latMin, c.lonMin] as LatLngExpression),
-        ...[...(cone as any[])].reverse().map((c) => [c.latMax, c.lonMax] as LatLngExpression),
+        ...cone.map((c) => [c.latMin, c.lonMin] as LatLngExpression),
+        ...[...cone].reverse().map((c) => [c.latMax, c.lonMax] as LatLngExpression),
       ]
     : null;
 
@@ -1891,7 +1891,6 @@ class DetailErrorBoundary extends Component<
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    // eslint-disable-next-line no-console
     console.error('Area detail crashed:', error, info.componentStack);
   }
 
