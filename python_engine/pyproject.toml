@@ -1,12 +1,28 @@
 [build-system]
 requires = ["setuptools>=70"]
-build-backend = "setuptools.backends.legacy:build"
+build-backend = "setuptools.build_meta"
 
 [project]
 name = "mpt-python-engine"
 version = "0.3.0"
 description = "FastAPI compute engine for Marine Plastic Tracker (domain-structured)"
 requires-python = ">=3.11"
+# Runtime deps for serving the engine (what Vercel installs). Same pins as
+# requirements-demo + -ingest + the onnxruntime line of -ml; requirements.txt
+# remains the full dev/training set.
+dependencies = [
+  "fastapi>=0.111",
+  "uvicorn[standard]>=0.30",
+  "pydantic>=2.7",
+  "numpy>=1.26",
+  "tifffile>=2024.1",
+  "onnxruntime>=1.17",
+]
+
+# An application, not a library: install dependencies only, never build the
+# flat module layout as a package.
+[tool.uv]
+package = false
 
 # ── Ruff (lint + format) ──────────────────────────────────────────
 [tool.ruff]

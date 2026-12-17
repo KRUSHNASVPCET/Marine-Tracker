@@ -52,6 +52,15 @@ app.use(
   }),
 );
 
+// Serverless hosts (Vercel) never call start(), so probe the database on the
+// first request instead; a no-op once start() or an earlier request has probed.
+let dbProbe: Promise<boolean> | null = null;
+app.use((_req, _res, next) => {
+  if (dataMode.probed) return next();
+  dbProbe ??= probeDatabase();
+  dbProbe.then(() => next(), next);
+});
+
 // Tag every response with the data source so the UI can show a live/demo badge.
 app.use((_req, res, next) => {
   res.setHeader('X-Data-Source', sourceLabel());
@@ -128,7 +137,9 @@ async function start(): Promise<void> {
   attachLiveSocket(server);
 }
 
-void start();
+// On Vercel the platform serves the exported app per request: no listener,
+// queue worker, scheduler or DB polling (they need a long-running process).
+if (!process.env.VERCEL) void start();
 
 // ── Graceful shutdown ─────────────────────────────────────────────────────────
 const shutdown = async (signal: string): Promise<void> => {

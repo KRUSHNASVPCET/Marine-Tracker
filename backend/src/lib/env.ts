@@ -62,7 +62,8 @@ export const env = {
   // Reverse proxies in front of the app (1 on Render); 0 = none (local dev).
   trustProxy: asNum(process.env.TRUST_PROXY, 0),
   logLevel:   process.env.LOG_LEVEL ?? 'info',
-  pythonEngineUrl: process.env.PYTHON_ENGINE_URL ?? 'http://localhost:8000',
+  // No trailing slash: callers append paths that start with '/'.
+  pythonEngineUrl: (process.env.PYTHON_ENGINE_URL ?? 'http://localhost:8000').replace(/\/+$/, ''),
   // Shared secret for /api/pipeline/scheduled-run (external cron). Empty = open (dev).
   schedulerToken: process.env.SCHEDULER_TOKEN ?? '',
   // BullMQ queue backend (portable local Redis: infra\start-redis.cmd).
