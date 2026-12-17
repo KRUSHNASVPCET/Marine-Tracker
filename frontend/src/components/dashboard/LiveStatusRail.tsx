@@ -1,12 +1,12 @@
 /**
  * LiveStatusRail — the pulse of the platform across the top of the Dashboard:
- * engine, model, scan queue, satellite feed and the Clay embedding store. Auto-
+ * engine, model, scan queue and satellite feed. Auto-
  * refreshes through the underlying React-Query polling, so it always reads live.
  * Pure ocean/teal system; a soft ping ring marks a healthy signal.
  */
 import { motion } from 'framer-motion';
-import { Cpu, BrainCircuit, ListChecks, Satellite, ShieldCheck, type LucideIcon } from 'lucide-react';
-import { usePipelineStatus, useSatelliteStatus, useSimilarityInfo } from '@/hooks/useApi';
+import { Cpu, BrainCircuit, ListChecks, Satellite, type LucideIcon } from 'lucide-react';
+import { usePipelineStatus, useSatelliteStatus } from '@/hooks/useApi';
 import { cn } from '@/lib/utils';
 
 type Tone = 'ok' | 'warn' | 'off' | 'info';
@@ -40,18 +40,12 @@ function StatusTile({ icon: Icon, label, value, tone, i }: {
 export function LiveStatusRail() {
   const pipeline = usePipelineStatus();
   const sat = useSatelliteStatus();
-  const sim = useSimilarityInfo();
 
   const p = pipeline.data;
   const engineOnline = p?.engine === 'online';
   const modelLoaded = p?.model_loaded ?? p?.model?.loaded ?? false;
   const queue = p?.queue;
   const satLive = sat.data?.mode === 'live';
-  const embedded = sim.data?.siteStore?.embeddedSites ?? 0;
-  // Clay 2nd-stage verifier: available ⇒ every scan gets CONFIRMED/POSSIBLE tiers
-  // (≈0.92 plastic precision). Enabled-but-offline is a LOUD warn, not a silent gap.
-  const clayAvailable = p?.clay?.available ?? false;
-  const clayEnabled = p?.clay?.enabled ?? false;
 
   const queueValue = queue
     ? queue.state === 'up'
@@ -68,10 +62,6 @@ export function LiveStatusRail() {
       <StatusTile i={2} icon={ListChecks} label="Scan queue" tone={queue?.state === 'down' ? 'warn' : engineOnline ? 'ok' : 'off'}
         value={queueValue} />
       <StatusTile i={3} icon={Satellite} label="Satellite" tone={satLive ? 'ok' : 'info'}
-        value={satLive ? 'Live feed' : 'Demo data'} />
-      <StatusTile i={4} icon={ShieldCheck} label="Clay verifier"
-        tone={clayAvailable ? 'ok' : clayEnabled ? 'off' : 'info'}
-        value={clayAvailable ? `Verifying${embedded > 0 ? ` · ${embedded} sites` : ''}` : clayEnabled ? 'OFFLINE — start sidecar' : 'Disabled'} />
-    </div>
+        value={satLive ? 'Live feed' : 'Demo data'} />    </div>
   );
 }

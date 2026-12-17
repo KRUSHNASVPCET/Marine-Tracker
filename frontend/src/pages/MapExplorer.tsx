@@ -6,7 +6,7 @@ import type { LatLng, LatLngBoundsExpression, LatLngExpression } from 'leaflet';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Square, Radio, Loader2, Satellite, X, Info, MapPin, Cpu,
-  Activity, Boxes, Wind, BellRing, Check, ScanLine, AlertTriangle, ShieldCheck,
+  Activity, Boxes, Wind, BellRing, Check, ScanLine, AlertTriangle,
   RefreshCw, FileDown, CloudOff, Droplets,
   Navigation2, TrendingUp, Download, SlidersHorizontal, Target, BookMarked,
 } from 'lucide-react';
@@ -31,14 +31,13 @@ const SEV_COLORS: Record<string, string> = { HIGH: '#EF4444', MEDIUM: '#F59E0B',
 const MIN_DEG = 0.01; // ignore accidental micro-drags
 const LIVE_INTERVAL_MS = 30_000;
 
-// The six real pipeline stages, in run order, for the live processing timeline.
-const STAGE_ORDER = ['DOWNLOAD', 'FDI', 'CNN', 'DBSCAN', 'CLAY', 'DRIFT', 'ALERT'] as const;
+// The real pipeline stages, in run order, for the live processing timeline.
+const STAGE_ORDER = ['DOWNLOAD', 'FDI', 'CNN', 'DBSCAN', 'DRIFT', 'ALERT'] as const;
 const STAGE_META: Record<string, { icon: typeof Satellite; label: string }> = {
   DOWNLOAD: { icon: Satellite, label: 'Scan scene' },
   FDI: { icon: Activity, label: 'FDI index' },
   CNN: { icon: Cpu, label: 'Classify (MLP)' },   // per-pixel MLP ensemble, not a CNN
   DBSCAN: { icon: Boxes, label: 'Cluster' },
-  CLAY: { icon: ShieldCheck, label: 'Clay verify' },  // 2nd-stage foundation-model verifier
   DRIFT: { icon: Wind, label: 'Drift' },
   ALERT: { icon: BellRing, label: 'Alerts' },
 };
@@ -372,7 +371,7 @@ export default function MapExplorer() {
     <div className="space-y-6">
       <PageHeader
         title="Map Explorer — live AOI analysis"
-        subtitle="Draw an area of interest on the real satellite map. The full FDI → MLP classify → cluster → Clay-verify → drift pipeline runs live for that area — every result is computed on the fly for your selection."
+        subtitle="Draw an area of interest on the real satellite map. The full FDI → MLP classify → cluster → drift pipeline runs live for that area — every result is computed on the fly for your selection."
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <button
