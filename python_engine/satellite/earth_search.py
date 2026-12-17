@@ -11,8 +11,8 @@ How it works:
      resolution, and fetch only the tiles under the bbox.
   3. Project every output pixel centre to the scene's UTM zone (numpy) and sample
      the nearest source pixel.
-  4. Mosaic: fill pixels that are still empty or cloudy from the next-clearest
-     scene, the same idea as Sentinel Hub's least-cloud mosaicking.
+  4. Mosaic: one scene per Sentinel-2 tile, largest overlap first; each later
+     scene only fills pixels still missing or cloudy (like least-cloud mosaicking).
 
 Pure Python + numpy + tifffile: no GDAL or other native libraries, so it runs on
 any serverless image. No account or key is needed. Raises on failure; callers
@@ -24,6 +24,7 @@ import io
 import json
 import math
 import os
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -46,14 +47,19 @@ _SCL_INDEX = 5
 # by a clearer scene when one is available.
 _SCL_BAD = (0, 1, 3, 8, 9, 10)
 
-# Enough scenes to cover a region that spans several Sentinel-2 tiles, while
-# bounding the number of remote reads per scan.
-_MAX_SCENES = 6
-_GOOD_ENOUGH = 0.98  # stop once this share of the grid has clear pixels
+# One scene per Sentinel-2 tile (~110 km): enough tiles for a monitored region,
+# while bounding the remote reads per scan.
+_MAX_SCENES = 8
 
 _HEADER_BYTES = 1 << 18  # first read: a COG keeps all IFDs + tile index up front
 _TIMEOUT = 30
 _TILE_WORKERS = 4
+
+# Concurrent ingests per instance. Each one holds a few full-grid arrays plus the
+# decoded tiles, so a burst of scans (e.g. Live mode in several tabs) queues here
+# instead of exhausting the function's memory.
+_MAX_INGESTS = 2
+_INGEST_SLOTS = threading.BoundedSemaphore(_MAX_INGESTS)
 
 _import_error: str | None = None
 
@@ -156,7 +162,7 @@ def _stac_url() -> str:
     return os.getenv("AWS_STAC_URL", DEFAULT_STAC_URL).rstrip("/") + "/search"
 
 
-def search_items(bbox: dict, days_back: int, max_cloud: int, limit: int = 20) -> list[dict]:
+def search_items(bbox: dict, days_back: int, max_cloud: int, limit: int = 100) -> list[dict]:
     """L2A STAC items over the bbox within days_back, under max_cloud %, clearest first."""
     end = datetime.now(timezone.utc)
     start = end - timedelta(days=days_back)
@@ -272,9 +278,9 @@ def _decode_tile(raw: bytes, page, index: int, byteorder: str):
     return arr
 
 
-def _sample_asset(href: str, asset: dict, epsg: int, lat, lon, grid_m: float):
-    """Nearest-pixel sample of one COG at the given lat/lon points → 1-D array with
-    0 = no data, or None when the scene does not cover any of them."""
+def _sample_asset(href: str, asset: dict, east, north, grid_m: float):
+    """Nearest-pixel sample of one COG at UTM points (east, north) → 1-D array with
+    0 = no data, or None when the scene covers none of them."""
     import numpy as np  # noqa: PLC0415
     import tifffile  # noqa: PLC0415
 
@@ -285,26 +291,29 @@ def _sample_asset(href: str, asset: dict, epsg: int, lat, lon, grid_m: float):
         page0 = pages[0]
         x0, sx, y0, sy = _geotransform(asset, page0)
 
-        # Coarsest overview that is still at least as fine as the output grid.
+        # Coarsest overview no coarser than ~1.5x the output grid: nearest sampling
+        # from it is indistinguishable, and it needs far fewer tiles.
         level = page0
         for p in pages[1:]:
             factor = page0.imagewidth / p.imagewidth
-            if sx * factor <= grid_m * 1.0001 and p.imagewidth < level.imagewidth:
+            if sx * factor <= grid_m * 1.5 and p.imagewidth < level.imagewidth:
                 level = p
-        fx = page0.imagewidth / level.imagewidth
-        fy = page0.imagelength / level.imagelength
+        res_x = sx * page0.imagewidth / level.imagewidth
+        res_y = sy * page0.imagelength / level.imagelength
 
-        east, north = _utm(lat, lon, epsg)
-        cols = np.floor((east - x0) / (sx * fx)).astype(np.int64)
-        rows = np.floor((y0 - north) / (sy * fy)).astype(np.int64)
-        inside = (cols >= 0) & (cols < level.imagewidth) & (rows >= 0) & (rows < level.imagelength)
-        if not inside.any():
+        cols = np.floor((east - x0) / res_x)
+        rows = np.floor((y0 - north) / res_y)
+        idx = np.flatnonzero((cols >= 0) & (cols < level.imagewidth)
+                             & (rows >= 0) & (rows < level.imagelength))
+        if idx.size == 0:
             return None
+        cols = cols[idx].astype(np.int32)
+        rows = rows[idx].astype(np.int32)
 
         tl, tw = level.tilelength, level.tilewidth
         across = math.ceil(level.imagewidth / tw)
-        tile_id = np.where(inside, (rows // tl) * across + cols // tw, -1)
-        needed = [int(t) for t in np.unique(tile_id[inside])]
+        tile_id = (rows // tl) * across + cols // tw
+        needed = [int(t) for t in np.unique(tile_id)]
         offsets, counts = level.dataoffsets, level.databytecounts
         byteorder = tif.byteorder
 
@@ -314,83 +323,121 @@ def _sample_asset(href: str, asset: dict, epsg: int, lat, lon, grid_m: float):
             raw, _ = _get_range(href, offsets[t], offsets[t] + counts[t] - 1)
             return _decode_tile(raw, level, t, byteorder)
 
+        out = np.zeros(east.shape, dtype=level.dtype)
         with ThreadPoolExecutor(max_workers=_TILE_WORKERS) as pool:
-            tiles = list(pool.map(fetch, needed))
-
-        out = np.zeros(lat.shape, dtype=level.dtype)
-        for t, tile in zip(needed, tiles):
-            sel = tile_id == t
-            out[sel] = tile[rows[sel] % tl, cols[sel] % tw]
+            for t, tile in zip(needed, pool.map(fetch, needed)):
+                sel = tile_id == t
+                out[idx[sel]] = tile[rows[sel] % tl, cols[sel] % tw]
         return out
 
 
-def _read_scene(item: dict, lat, lon, width: int, height: int, grid_m: float):
-    """All six channels of one scene on the output grid → (H, W, 6) float32, or None."""
+def _read_scene(item: dict, east, north, grid_m: float):
+    """All six channels of one scene at the given UTM points → (N, 6) float32 with
+    reflectance + SCL, or None when the scene misses them."""
     import numpy as np  # noqa: PLC0415
 
     assets = item["assets"]
 
     def one(key: str):
         asset = assets[key]
-        epsg = _epsg(item, asset)
-        if epsg is None:
-            raise RuntimeError(f"scene {item.get('id')} has no EPSG code")
-        return _sample_asset(asset["href"], asset, epsg, lat, lon, grid_m)
+        return _sample_asset(asset["href"], asset, east, north, grid_m)
 
     with ThreadPoolExecutor(max_workers=len(ASSETS)) as pool:
         layers = list(pool.map(one, ASSETS))
     if any(layer is None for layer in layers):
         return None
 
-    out = np.zeros((height, width, len(ASSETS)), dtype="float32")
+    out = np.zeros((east.size, len(ASSETS)), dtype="float32")
     for i, (key, layer) in enumerate(zip(ASSETS, layers)):
-        layer = layer.reshape(height, width)
         if i == _SCL_INDEX:
-            out[:, :, i] = layer
+            out[:, i] = layer
             continue
         scale, offset = _scale_offset(assets[key])
         # Clamp at 0 like Sentinel Hub's harmonised output (the -0.1 offset of
         # processing baseline 04.00+ can push very dark water slightly negative).
         refl = np.maximum(layer.astype("float32") * scale + offset, 0.0)
-        out[:, :, i] = np.where(layer > 0, refl, 0.0)
+        out[:, i] = np.where(layer > 0, refl, 0.0)
     return out
+
+
+def _tile_key(item: dict) -> str:
+    """Sentinel-2 MGRS tile of a scene (e.g. '43QCA')."""
+    props = item.get("properties", {})
+    code = props.get("grid:code") or props.get("s2:mgrs_tile")
+    if code:
+        return str(code).removeprefix("MGRS-")
+    parts = str(item.get("id", "")).split("_")
+    return parts[1] if len(parts) > 1 else str(item.get("id"))
+
+
+def _overlap(item: dict, bbox: dict) -> float:
+    """Share of the bbox covered by the scene's bounding box (0-1)."""
+    b = item.get("bbox") or []
+    if len(b) < 4:
+        return 0.0
+    w = min(bbox["east"], b[2]) - max(bbox["west"], b[0])
+    h = min(bbox["north"], b[3]) - max(bbox["south"], b[1])
+    area = (bbox["east"] - bbox["west"]) * (bbox["north"] - bbox["south"])
+    return max(0.0, w) * max(0.0, h) / area if area > 0 else 0.0
+
+
+def _choose_scenes(items: list[dict], bbox: dict) -> list[dict]:
+    """The clearest scene of each Sentinel-2 tile (items arrive clearest first),
+    ordered by how much of the bbox the tile covers, at most _MAX_SCENES."""
+    best: dict[str, dict] = {}
+    for item in items:
+        best.setdefault(_tile_key(item), item)
+    ranked = sorted(best.values(), key=lambda it: _overlap(it, bbox), reverse=True)
+    return [it for it in ranked if _overlap(it, bbox) > 0][:_MAX_SCENES]
 
 
 def fetch_bands(bbox: dict, width: int, height: int, grid_m: float,
                 days_back: int = 30, max_cloud: int = 50):
-    """Least-cloud mosaic of real Sentinel-2 L2A over bbox → (H, W, 6) float32."""
+    """Least-cloud mosaic of real Sentinel-2 L2A over bbox → (H, W, 6) float32.
+
+    One scene per Sentinel-2 tile, biggest overlap first; each later scene only
+    fills pixels that are still missing or cloudy. At most _MAX_INGESTS run at once
+    per instance, which keeps a burst of scans inside the function's memory."""
     import numpy as np  # noqa: PLC0415
 
     items = search_items(bbox, days_back, max_cloud)
-    if not items:
+    scenes = _choose_scenes(items, bbox)
+    if not scenes:
         raise RuntimeError(f"no Sentinel-2 L2A scene under {max_cloud}% cloud "
                            f"in the last {days_back} days")
 
-    lat, lon = _grid_lat_lon(bbox, width, height)
-    mosaic = np.zeros((height, width, len(ASSETS)), dtype="float32")
-    have = np.zeros((height, width), dtype=bool)   # any valid pixel placed
-    clear = np.zeros((height, width), dtype=bool)  # a clear (usable) pixel placed
-    used = 0
-    for item in items[:_MAX_SCENES]:
-        scene = _read_scene(item, lat, lon, width, height, grid_m)
-        if scene is None:
-            continue
-        scl = scene[:, :, _SCL_INDEX]
-        valid = scl > 0
-        good = valid & ~np.isin(scl, _SCL_BAD)
-        take = (valid & ~have) | (good & ~clear)
-        mosaic[take] = scene[take]
-        have |= valid
-        clear |= good
-        used += 1
-        log.info("earth-search scene %s (cloud %s%%): %.0f%% clear so far",
-                 item.get("id"), item.get("properties", {}).get("eo:cloud_cover"),
-                 100.0 * clear.mean())
-        if clear.mean() >= _GOOD_ENOUGH:
-            break
+    with _INGEST_SLOTS:
+        lat, lon = _grid_lat_lon(bbox, width, height)
+        mosaic = np.zeros((lat.size, len(ASSETS)), dtype="float32")
+        have = np.zeros(lat.size, dtype=bool)   # any valid pixel placed
+        clear = np.zeros(lat.size, dtype=bool)  # a clear (usable) pixel placed
+        used = 0
+        for item in scenes:
+            need = np.flatnonzero(~clear)
+            if need.size == 0:
+                break
+            epsg = _epsg(item, item["assets"][ASSETS[0]])
+            if epsg is None:
+                log.info("skipping scene %s: no EPSG code", item.get("id"))
+                continue
+            east, north = _utm(lat[need], lon[need], epsg)
+            scene = _read_scene(item, east, north, grid_m)
+            if scene is None:
+                continue
+            scl = scene[:, _SCL_INDEX]
+            valid = scl > 0
+            good = valid & ~np.isin(scl, _SCL_BAD)
+            take = (valid & ~have[need]) | (good & ~clear[need])
+            mosaic[need[take]] = scene[take]
+            have[need[valid]] = True
+            clear[need[good]] = True
+            used += 1
+            log.info("earth-search %s (tile %s, cloud %s%%): %.0f%% of grid observed",
+                     item.get("id"), _tile_key(item),
+                     item.get("properties", {}).get("eo:cloud_cover"), 100.0 * have.mean())
 
     if not have.any():
         raise RuntimeError("Sentinel-2 scenes found but none cover this area")
-    log.info("earth-search mosaic %sx%s px (~%.0f m/px) from %d scene(s)",
-             width, height, grid_m, used)
-    return mosaic
+    log.info("earth-search mosaic %sx%s px (~%.0f m/px) from %d scene(s), %.0f%% observed",
+             width, height, grid_m, used, 100.0 * have.mean())
+    return mosaic.reshape(height, width, len(ASSETS))

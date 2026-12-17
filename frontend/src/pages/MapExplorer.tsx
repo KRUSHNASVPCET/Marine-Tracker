@@ -13,7 +13,7 @@ import {
 import toast from 'react-hot-toast';
 import { useNavigate } from 'react-router-dom';
 import { PageHeader, Card, Badge, MapContainer } from '@/components';
-import { useAoiAnalysis, useScenesByBbox, useRegions, useForecast, useChangeDetection, useSaveArea } from '@/hooks/useApi';
+import { AOI_LIVE_INTERVAL_MS, useAoiAnalysis, useScenesByBbox, useRegions, useForecast, useChangeDetection, useSaveArea } from '@/hooks/useApi';
 import { useMapStore, scanKey } from '@/stores/mapStore';
 import { useAuthStore } from '@/stores/authStore';
 import { api } from '@/lib/api';
@@ -29,7 +29,6 @@ const ALL_CLASSES = CLASS_ORDER;
 const SEV_COLORS: Record<string, string> = { HIGH: '#EF4444', MEDIUM: '#F59E0B', LOW: '#14B8A6' };
 
 const MIN_DEG = 0.01; // ignore accidental micro-drags
-const LIVE_INTERVAL_MS = 30_000;
 
 // The real pipeline stages, in run order, for the live processing timeline.
 const STAGE_ORDER = ['DOWNLOAD', 'FDI', 'CNN', 'DBSCAN', 'DRIFT', 'ALERT'] as const;
@@ -392,7 +391,7 @@ export default function MapExplorer() {
                 'inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors disabled:opacity-50',
                 live ? 'bg-success-500 text-white' : 'border border-border bg-white/80 text-slate-700 hover:border-ocean-400',
               )}
-              title={bbox ? 'Auto-rescan every 30s' : 'Select an area first'}
+              title={bbox ? 'Auto-rescan every 5 min' : 'Select an area first'}
             >
               <Radio size={15} className={live ? 'animate-pulse' : ''} /> {live ? 'Live' : 'Go live'}
             </button>
@@ -862,7 +861,7 @@ function LiveCountdown({ updatedAt }: { updatedAt: number }) {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
-  const remaining = Math.max(0, Math.ceil((updatedAt + LIVE_INTERVAL_MS - now) / 1000));
+  const remaining = Math.max(0, Math.ceil((updatedAt + AOI_LIVE_INTERVAL_MS - now) / 1000));
   return <span className="font-mono text-xs text-success-700">next scan in {remaining}s</span>;
 }
 
@@ -934,7 +933,7 @@ function AoiResultPanel({ result, live, fetching, updatedAt, bbox, restored }: {
       <Card accent className="lg:col-span-2 space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="font-display text-sm font-semibold text-slate-800">This area, right now</h3>
-          <Badge variant={live ? 'success' : 'neutral'} dot>{live ? 'live · 30s' : 'on demand'}</Badge>
+          <Badge variant={live ? 'success' : 'neutral'} dot>{live ? 'live · 5 min' : 'on demand'}</Badge>
           {restored && !fetching && (
             <Badge variant="warn" dot title="Loaded from your last session — press Rescan for fresh pixels">
               restored — not re-scanned
