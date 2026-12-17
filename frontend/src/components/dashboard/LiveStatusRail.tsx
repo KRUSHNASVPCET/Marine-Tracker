@@ -62,6 +62,7 @@ export function LiveStatusRail() {
       <StatusTile i={2} icon={ListChecks} label="Scan queue" tone={queue?.state === 'down' ? 'warn' : engineOnline ? 'ok' : 'off'}
         value={queueValue} />
       <StatusTile i={3} icon={Satellite} label="Satellite" tone={satLive ? 'ok' : 'info'}
-        value={satLive ? 'Live feed' : 'Demo data'} />    </div>
+        value={satLive ? 'Live feed' : 'Demo data'} />
+    </div>
   );
 }
