@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Satellite, LineChart, Cpu, Boxes, Wind, BellRing, Play, Check, Radio, Loader2, Sparkles, Minus } from 'lucide-react';
+import { Satellite, LineChart, Cpu, Boxes, Wind, BellRing, Play, Check, Radio, Loader2, Minus } from 'lucide-react';
 import { Card, Badge } from '@/components';
 import { useRegions } from '@/hooks/useApi';
 import { cn } from '@/lib/utils';
@@ -15,7 +15,6 @@ const STAGES: { key: string; label: string; icon: typeof Satellite; optional?: b
   { key: 'FDI', label: 'Floating Debris Index', icon: LineChart },
   { key: 'CNN', label: 'Classify (MLP)', icon: Cpu },
   { key: 'DBSCAN', label: 'Cluster hotspots', icon: Boxes },
-  { key: 'CLAY', label: 'Clay tier-2 (GPU)', icon: Sparkles, optional: true },
   { key: 'DRIFT', label: 'Drift forecast', icon: Wind },
   { key: 'ALERT', label: 'Raise alerts', icon: BellRing },
 ];

@@ -24,7 +24,6 @@ import type { Alert, EngineCapabilities, Hotspot, PipelineStatusInfo, Severity }
 const SVC_CHIPS: { name: string; label: string; icon: LucideIcon }[] = [
   { name: 'engine', label: 'engine', icon: Server },
   { name: 'redis', label: 'queue', icon: Layers },
-  { name: 'clay', label: 'Clay GPU', icon: Sparkles },
 ];
 
 function timeAgo(iso: string): string {
@@ -579,7 +578,7 @@ function Vital({ icon: Icon, tone, value, label, to, onClick, title }: {
 /* ─────────────────────────────────────────────────────────────────────
    Data provenance — one glance shows what is REAL right now, per stage.
    Green = live real data · amber = fallback/demo. Driven by the engine's
-   /capabilities (satellite, model, Clay sidecar, drift forcing) and the
+   /capabilities (satellite, model, drift forcing) and the
    backend's scheduler status — never hardcoded.
    ───────────────────────────────────────────────────────────────────── */
 function ProvenanceStrip({ caps, status }: { caps?: EngineCapabilities; status?: PipelineStatusInfo }) {
@@ -599,13 +598,6 @@ function ProvenanceStrip({ caps, status }: { caps?: EngineCapabilities; status?:
       tip: c.modelLoaded
         ? 'The trained per-pixel MLP (macro-F1 0.79 on real held-out MARIDA+MADOS) is classifying detections.'
         : 'No trained model loaded — detections use simple hand-written rules with no benchmark behind them.',
-    },
-    {
-      label: 'Clay tier-2', ok: Boolean(c.clayLive),
-      value: c.clayLive ? 'live on GPU' : 'offline · MLP-only',
-      tip: c.clayLive
-        ? 'The Clay foundation model is live on the GPU sidecar: every hotspot gets a second-model vote (CONFIRMED/POSSIBLE).'
-        : 'Clay sidecar not running — hotspots keep their single-model result until it returns.',
     },
     {
       label: 'Drift', ok: c.griddedForcing,

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Satellite, LineChart, Cpu, Boxes, Wind, BellRing, Play, Check,
-  Wifi, WifiOff, Info, Clock, Sparkles,
+  Wifi, WifiOff, Info, Clock,
 } from 'lucide-react';
 import { PageHeader, Card, StatCard, Badge, SeverityPill } from '@/components';
 import { usePipelineRun, usePipelineStatus, useRegions, useScenes } from '@/hooks/useApi';
@@ -14,7 +14,6 @@ const STAGE_META: Record<string, { icon: typeof Satellite; label: string }> = {
   FDI: { icon: LineChart, label: 'Floating Debris Index' },
   CNN: { icon: Cpu, label: 'MLP classification' },
   DBSCAN: { icon: Boxes, label: 'DBSCAN hotspots' },
-  CLAY: { icon: Sparkles, label: 'Clay tier-2 (GPU)' },
   DRIFT: { icon: Wind, label: 'Drift forecast' },
   ALERT: { icon: BellRing, label: 'Alerts' },
 };

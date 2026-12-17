@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from config import settings
 from hotspot import dbscan_clusterer
 from hotspot.severity_scorer import severity_for
-from ml import batch_classifier, clay_live, embedding_spool, inference_engine as infer
+from ml import batch_classifier, inference_engine as infer
 from ml.confidence_filter import filter_by_confidence
 from ml.detection_merger import merge as merge_detections
 from ml.hotspot_embeddings import site_key
@@ -104,15 +104,12 @@ def _make_hotspots(detections: list[Detection], label_prefix: str) -> list[Hotsp
     return hotspots
 
 
-def _embed_sites(run_tag: str, arr6, hotspots: list[Hotspot], candidates, region, ts: str) -> None:
-    """Tag each hotspot with its stable embed key and queue its chip for offline
-    Clay embedding. Best-effort: never raises into the pipeline, no-op on synthetic
-    scenes (arr6 None). The GPU node drains the queue → serves true per-hotspot
-    similarity + change detection later."""
+def _tag_sites(hotspots: list[Hotspot], region) -> None:
+    """Give each hotspot its stable site key, so the same place matches across scans.
+    The MLP verdict is final: Clay re-scoring was removed because it downgraded
+    real plastic hotspots."""
     for h in hotspots:
         h.embed_key = site_key(region, h.centroid_lat, h.centroid_lon)
-    embedding_spool.spool_sites(
-        run_tag, arr6, embedding_spool.sites_from_hotspots(hotspots), candidates, region, ts)
 
 
 def _drift_stage(hotspots: list[Hotspot], coast_lon_of,
@@ -156,24 +153,6 @@ def _drift_stage(hotspots: list[Hotspot], coast_lon_of,
                + (" — REAL currents+winds (Open-Meteo)" if drift_source == "open-meteo" else ""),
     )
     return trajectories, drift_source, log
-
-
-def _clay_stage(t: float, clay_n: int, hotspots: list[Hotspot]) -> StageLog:
-    """Always-emitted CLAY stage so a scan ALWAYS shows whether the 2nd-stage Clay
-    verifier ran — on (N verified, M CONFIRMED), idle (no hotspots), or OFFLINE."""
-    if clay_n:
-        confirmed = sum(1 for h in hotspots if getattr(h, "tier", None) == "CONFIRMED")
-        return StageLog(stage="CLAY", status="COMPLETED", duration_ms=_ms(t),
-                        detail=f"Clay verified {clay_n} hotspot(s) → {confirmed} CONFIRMED / "
-                               f"{clay_n - confirmed} POSSIBLE (foundation-model 2nd opinion, ~0.92 precision)")
-    if not hotspots:
-        return StageLog(stage="CLAY", status="COMPLETED", duration_ms=_ms(t),
-                        detail="Clay ON — no plastic hotspots to verify this scan")
-    if clay_live.available():
-        return StageLog(stage="CLAY", status="COMPLETED", duration_ms=_ms(t),
-                        detail="Clay ON — verifier returned no verdicts (chip/index issue)")
-    return StageLog(stage="CLAY", status="SKIPPED", duration_ms=_ms(t),
-                    detail="Clay OFFLINE — MLP-only; start clay_service.py on the GPU for 2nd-stage verification")
 
 
 def _alert_stage(hotspots: list[Hotspot]) -> StageLog:
@@ -234,16 +213,9 @@ def run_aoi(bbox: dict, scene_size: int = 64, min_confidence: float = 0.0,
                            detail=f"{len(hotspots)} hotspot cluster(s) "
                                   f"(eps={settings.dbscan_eps_deg}°, min={settings.dbscan_min_samples})"))
 
-    # Tag hotspots + queue their chips for offline Clay embedding (best-effort).
     run_id = f"aoi_{uuid.uuid4().hex[:10]}"
     generated_at = datetime.now(timezone.utc).isoformat()
-    _embed_sites(run_id, sd.arr6, hotspots, candidates, None, generated_at)
-
-    # 4b. Clay tier-2 — live second opinion from the GPU sidecar (best-effort; MLP
-    #     result stands if the sidecar is offline).
-    t = time.perf_counter()
-    clay_n = clay_live.enrich_hotspots(sd.arr6, hotspots, candidates)
-    stages.append(_clay_stage(t, clay_n, hotspots))
+    _tag_sites(hotspots, None)
 
     # 5. Drift (coast ETA uses the AOI's eastern edge). clamp=False: the box edge
     #    is not a real coastline, so the path must not halt on the drawn rectangle.
@@ -301,21 +273,14 @@ def run_aoi_events(bbox: dict, scene_size: int = 64):
     detections = [Detection(**d) for d in det_dicts]
     yield stage_ev("CNN", t, f"{plastic} plastic of {len(detections)} classified via {mode}")
 
-    # 4. Cluster (+ spool embeddings, like run_aoi)
+    # 4. Cluster
     t = time.perf_counter()
     hotspots = _make_hotspots(detections, "AOI")
     hotspots.sort(key=lambda h: h.detection_count, reverse=True)
     run_id = f"aoi_{uuid.uuid4().hex[:10]}"
     generated_at = datetime.now(timezone.utc).isoformat()
-    _embed_sites(run_id, sd.arr6, hotspots, candidates, None, generated_at)
+    _tag_sites(hotspots, None)
     yield stage_ev("DBSCAN", t, f"{len(hotspots)} hotspot cluster(s)")
-
-    # 4b. Clay tier-2 (live GPU sidecar) — only emitted when it actually re-scored.
-    t = time.perf_counter()
-    clay_n = clay_live.enrich_hotspots(sd.arr6, hotspots, candidates)
-    _cs = _clay_stage(t, clay_n, hotspots)
-    yield {"type": "stage", "stage": "CLAY", "status": _cs.status,
-           "durationMs": _cs.duration_ms, "detail": _cs.detail}
 
     # 5. Drift (clamp=False — AOI box edge is not a real coastline, see run_aoi)
     coast_lon = float(bbox["east"])
@@ -414,19 +379,10 @@ def run_pipeline(region: str | None = None, scene_size: int = 48, min_confidence
                            detail=f"{len(hotspots)} hotspot cluster(s) "
                                   f"(eps={settings.dbscan_eps_deg}°, min={settings.dbscan_min_samples})"))
 
-    # Tag hotspots + queue chips for offline Clay embedding, per region (each uses
-    # its own scene array + candidates so chips are cut from the right scene).
     run_id = f"run_{uuid.uuid4().hex[:10]}"
     generated_at = datetime.now(timezone.utc).isoformat()
-    t_clay = time.perf_counter()
-    clay_total = 0
     for code in codes:
-        region_hotspots = [h for h in hotspots if h.label.split("-H")[0] == code]
-        _embed_sites(f"{run_id}_{code}", scene_map[code].arr6, region_hotspots,
-                     candidates_by_code[code], code, generated_at)
-        clay_total += clay_live.enrich_hotspots(scene_map[code].arr6, region_hotspots,
-                                                candidates_by_code[code])
-    stages.append(_clay_stage(t_clay, clay_total, hotspots))
+        _tag_sites([h for h in hotspots if h.label.split("-H")[0] == code], code)
 
     # 5. Drift (coast from the hotspot's region, derived from its label — robust
     #    to the post-sort order, unlike the previous index-based lookup)
