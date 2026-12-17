@@ -1,10 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   CircleMarker, Popup, Polyline, Polygon, Rectangle, useMap, useMapEvents,
 } from 'react-leaflet';
-import L from 'leaflet';
 import type { LatLng, LatLngBoundsExpression, LatLngExpression } from 'leaflet';
-import 'leaflet.heat'; // augments L with L.heatLayer (see types/leaflet.heat.d.ts)
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Square, Radio, Loader2, Satellite, X, Info, MapPin, Cpu,
@@ -208,42 +206,6 @@ function SurfaceReadout({ stats }: { stats: PipelineStats }) {
   );
 }
 
-// Debris-intensity heat overlay. leaflet.heat draws on a single canvas, so it
-// stays smooth with hundreds/thousands of points where that many CircleMarkers
-// would stutter — and it reveals concentration (overlapping detections ramp up)
-// the way discrete dots cannot.
-const HEAT_GRADIENT: Record<number, string> = {
-  0.2: '#22D3EE', 0.4: '#14B8A6', 0.6: '#F59E0B', 0.8: '#EF4444', 1.0: '#B91C1C',
-};
-
-function HeatLayer({ points, show }: { points: L.HeatLatLngTuple[]; show: boolean }) {
-  const map = useMap();
-  const ref = useRef<L.HeatLayer | null>(null);
-
-  useEffect(() => {
-    if (show && points.length) {
-      if (ref.current) {
-        ref.current.setLatLngs(points);
-      } else {
-        ref.current = L.heatLayer(points, {
-          radius: 24, blur: 18, maxZoom: 12, minOpacity: 0.3, max: 1.4,
-          gradient: HEAT_GRADIENT,
-        }).addTo(map);
-      }
-    } else if (ref.current) {
-      map.removeLayer(ref.current);
-      ref.current = null;
-    }
-  }, [points, show, map]);
-
-  // Always remove the canvas layer on unmount (leaving the map instance clean).
-  useEffect(() => () => {
-    if (ref.current) { map.removeLayer(ref.current); ref.current = null; }
-  }, [map]);
-
-  return null;
-}
-
 /** Render a 72h forecast: forward path (green), back-track to source (amber),
  *  and the forecast end-point with landfall probability. */
 function ForecastPaths({ forecast }: { forecast?: TrajectoryForecast }) {
@@ -406,11 +368,6 @@ export default function MapExplorer() {
     ? (result?.detections ?? []).filter((d) => classFilter.has(d.classification))
     : [];
 
-  // Heat points respect the class filter, so toggling classes also refocuses the
-  // heatmap. Weight: plastic counts most, scaled by CNN confidence (floor 0.15
-  // so even low-confidence hits register faintly).
-
-  // Scene preview overlay — only with REAL footprint bounds from STAC.
   return (
     <div className="space-y-6">
       <PageHeader
