@@ -54,14 +54,28 @@ _GDAL_ENV = {
 }
 
 
+_import_error: str | None = None
+
+
 def available() -> bool:
-    """True when the GDAL-backed reader is installed."""
+    """True when the GDAL-backed reader can be imported. Logs why not, once."""
+    global _import_error
     try:
         import numpy  # noqa: F401, PLC0415
         import rasterio  # noqa: F401, PLC0415
-    except ImportError:
+    except Exception as exc:  # noqa: BLE001 — ImportError or a native-library OSError
+        reason = f"{type(exc).__name__}: {exc}"
+        if reason != _import_error:
+            log.warning("AWS Sentinel-2 reader unavailable: %s", reason)
+        _import_error = reason
         return False
+    _import_error = None
     return True
+
+
+def import_error() -> str | None:
+    """Why the reader could not be imported on the last check, if it could not."""
+    return _import_error
 
 
 def _stac_url() -> str:

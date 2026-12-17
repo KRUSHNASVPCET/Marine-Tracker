@@ -17,7 +17,7 @@ from config import settings
 from ml import clay_live
 from ml import inference_engine as infer
 from ml import model_loader
-from satellite import band_loader
+from satellite import band_loader, earth_search
 from satellite.download import REGIONS
 from trajectory import gridded_forcing
 
@@ -34,6 +34,7 @@ def capabilities() -> dict:
             "provider": settings.satellite_provider,
             "satelliteConfigured": settings.satellite_configured,
             "realIngest": band_loader.available(),
+            "realIngestError": earth_search.import_error(),
             "modelLoaded": infer.model_loaded(),
             "modelMode": model_loader.input_kind(),
             "griddedForcing": gridded_forcing.available(),
