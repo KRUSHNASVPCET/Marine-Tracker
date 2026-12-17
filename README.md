@@ -236,7 +236,9 @@ automatically), and the frontend calls the API on its own origin, so no CORS set
 2. Add Neon from the Vercel Marketplace (Storage → Neon) and connect it to the project.
    This sets `DATABASE_URL` and `DATABASE_URL_UNPOOLED`.
 3. Set project env vars: `DEMO_MODE=false`, `TRUST_PROXY=1`, `EMBED_DRAIN=0`,
-   `JWT_SECRET`, `JWT_REFRESH_SECRET` (long random strings). Do not set `VITE_API_URL`.
+   `SATELLITE_PROVIDER=aws-stac`, `JWT_SECRET`, `JWT_REFRESH_SECRET` (long random strings).
+   Do not set `VITE_API_URL`. `aws-stac` scans real Sentinel-2 L2A pixels from AWS Open Data
+   (Element84 Earth Search) with no account or key; `cdse` uses Copernicus Sentinel Hub keys instead.
 4. Create the tables and the demo data once, from `backend/`, with the Neon URL in `DATABASE_URL`:
    `npx prisma db push`, then `npx tsx prisma/seed.ts`. The seed inserts rows, so run it only once.
 5. Deploy. Check `/health` (`"mode":"db"`) and `/engine/health` (`"model_loaded":true`).
@@ -255,9 +257,9 @@ The live WebSocket feed is not available on Vercel, so the UI falls back to poll
 3. Demo logins: `admin` / `cg_officer` / `field_analyst`, password `Demo@1234!`.
 
 Free Render instances sleep after 15 min idle; the first request wakes them (~1 min) and the
-UI shows its bundled data meanwhile. The GPU-only Clay verifier is not deployed (scans report
-MLP-only), and scenes are synthetic until Copernicus keys are added to the engine
-(`SATELLITE_PROVIDER=cdse`, `SENTINEL_HUB_CLIENT_ID`, `SENTINEL_HUB_CLIENT_SECRET`).
+UI shows its bundled data meanwhile. Scenes are synthetic until the engine gets a real
+satellite source: `SATELLITE_PROVIDER=aws-stac` (no key), or `cdse` with
+`SENTINEL_HUB_CLIENT_ID` and `SENTINEL_HUB_CLIENT_SECRET`.
 
 ---
 
